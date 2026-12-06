@@ -1,15 +1,24 @@
 import React, { useState } from 'react';
 import { Check, Coins, Droplets, Lock, MapPin, Package, ShoppingBag, Sparkles, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { CATALOG, CATALOG_BY_ID, SEASON_LABELS, WATERING_CAN_TIERS } from '../data/catalog';
-import { EXPANSION_COSTS, formatDurationMs, getAlmanacBonuses, getHouseBonuses, getMarketCrashMult, getPartnerBonuses } from '../engine/gameLogic';
+import {
+  EXPANSION_COSTS,
+  formatDurationMs,
+  getAlmanacBonuses,
+  getHouseBonuses,
+  getMarketCrashMult,
+  getMuseumBonuses,
+  getPartnerBonuses,
+  getQualityPriceMult,
+} from '../engine/gameLogic';
 import { getItemDesc, getItemName, getItemProduceName, Language, t } from '../i18n/translations';
-import { GameState, ItemCategory } from '../types/game';
+import { GameState, HarvestQuality, ItemCategory } from '../types/game';
 
 interface MarketModalProps {
   gameState: GameState;
   lang?: Language;
   onClose: () => void;
-  onSellItem: (itemId: string, qty: number) => void;
+  onSellItem: (itemId: string, qty: number, quality?: HarvestQuality) => void;
   onSellAll: () => void;
   onCompleteOrder: (orderId: string) => void;
   onBuyItem: (itemId: string, qty: number) => void;
@@ -33,24 +42,46 @@ export const MarketModal: React.FC<MarketModalProps> = ({
   const [tab, setTab] = useState<'sell' | 'buy' | 'expand'>('sell');
   const [buyFilter, setBuyFilter] = useState<'all' | ItemCategory>('all');
 
-  const inventoryEntries = Object.entries(gameState.inventory).filter(([, qty]) => qty > 0);
+  const allSellEntries: { id: string; qty: number; quality: HarvestQuality }[] = [
+    ...Object.entries(gameState.qualityInventory?.giant || {})
+      .filter(([, qty]) => qty > 0)
+      .map(([id, qty]) => ({ id, qty, quality: 'giant' as HarvestQuality })),
+    ...Object.entries(gameState.qualityInventory?.gold || {})
+      .filter(([, qty]) => qty > 0)
+      .map(([id, qty]) => ({ id, qty, quality: 'gold' as HarvestQuality })),
+    ...Object.entries(gameState.inventory)
+      .filter(([, qty]) => qty > 0)
+      .map(([id, qty]) => ({ id, qty, quality: 'normal' as HarvestQuality })),
+  ];
+
   const hotSet = new Set(gameState.marketHotItems);
   const crashedItems = gameState.marketCrashedItems || [];
   const crashedSet = new Set(crashedItems);
   const houseBonuses = getHouseBonuses(gameState.house);
   const almanacBonuses = getAlmanacBonuses(gameState.almanac);
   const partnerBonuses = getPartnerBonuses(gameState.romance);
+  const museumBonuses = getMuseumBonuses(gameState.museum);
 
-  const getPrice = (itemId: string) => {
-    const base = CATALOG_BY_ID[itemId]?.sellPrice || 0;
+  const getPrice = (itemId: string, quality: HarvestQuality = 'normal') => {
+    const item = CATALOG_BY_ID[itemId];
+    const base = item?.sellPrice || 0;
     const hotMult = hotSet.has(itemId) ? 1.3 : 1;
     const crashMult = getMarketCrashMult(gameState, itemId);
+    const artisanMult = item?.category === 'artisan' ? museumBonuses.artisanSellMult : 1;
     return Math.round(
-      base * hotMult * crashMult * houseBonuses.sellMult * almanacBonuses.sellMult * partnerBonuses.sellMult
+      base *
+        getQualityPriceMult(quality) *
+        hotMult *
+        crashMult *
+        houseBonuses.sellMult *
+        almanacBonuses.sellMult *
+        partnerBonuses.sellMult *
+        museumBonuses.sellMult *
+        artisanMult
     );
   };
 
-  const totalSellValue = inventoryEntries.reduce((sum, [id, qty]) => sum + getPrice(id) * qty, 0);
+  const totalSellValue = allSellEntries.reduce((sum, e) => sum + getPrice(e.id, e.quality) * e.qty, 0);
 
   const filteredCatalog = CATALOG.filter((item) => {
     if (
@@ -60,7 +91,8 @@ export const MarketModal: React.FC<MarketModalProps> = ({
       item.isMerchantExclusive ||
       item.isFairExclusive ||
       item.isGiftExclusive ||
-      item.isMineExclusive
+      item.isMineExclusive ||
+      item.isSpecialExclusive
     ) {
       return false;
     }
@@ -101,7 +133,7 @@ export const MarketModal: React.FC<MarketModalProps> = ({
             }`}
           >
             <TrendingUp className="w-4 h-4" />
-            <span>Ernte verkaufen ({inventoryEntries.reduce((s, [, q]) => s + q, 0)})</span>
+            <span>Ernte verkaufen ({allSellEntries.reduce((s, e) => s + e.qty, 0)})</span>
           </button>
           <button
             onClick={() => setTab('buy')}
@@ -200,7 +232,7 @@ export const MarketModal: React.FC<MarketModalProps> = ({
               <section>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="font-display font-bold text-base">Deine Ernte-Vorräte</h3>
-                  {inventoryEntries.length > 0 && (
+                  {allSellEntries.length > 0 && (
                     <button
                       onClick={onSellAll}
                       className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition-colors"
@@ -211,34 +243,50 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                   )}
                 </div>
 
-                {inventoryEntries.length === 0 ? (
+                {allSellEntries.length === 0 ? (
                   <div className="p-6 rounded-xl bg-[#f3ecde] border border-[#d6c7ae] text-center text-sm text-[#5c4632]">
                     Dein Marktstand ist noch leer. Ernte zuerst reife Pflanzen, Pilze oder Tierprodukte auf deinem Hof!
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {inventoryEntries.map(([id, qty]) => {
+                    {allSellEntries.map(({ id, qty, quality }) => {
                       const item = CATALOG_BY_ID[id];
                       if (!item) return null;
-                      const unitPrice = getPrice(id);
+                      const unitPrice = getPrice(id, quality);
                       const isHot = hotSet.has(id);
                       const isCrashed = crashedSet.has(id);
                       return (
                         <div
-                          key={id}
-                          className={`flex items-center justify-between p-3.5 rounded-xl border ${
-                            isCrashed ? 'bg-rose-50/40 border-rose-300' : 'bg-white border-[#d6c7ae]'
+                          key={`${id}_${quality}`}
+                          className={`flex items-center justify-between p-3.5 rounded-xl border-2 ${
+                            quality === 'giant'
+                              ? 'bg-orange-50/60 border-orange-400'
+                              : quality === 'gold'
+                              ? 'bg-amber-50/65 border-amber-400'
+                              : isCrashed
+                              ? 'bg-rose-50/40 border-rose-300'
+                              : 'bg-white border-[#d6c7ae]'
                           }`}
                         >
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
                             <div
                               className="w-9 h-9 rounded-lg border border-black/15 shrink-0"
                               style={{ backgroundColor: item.pixelColor }}
                             />
-                            <div>
-                              <div className="font-semibold text-sm flex items-center gap-1.5">
-                                <span>{item.produceName}</span>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sm flex flex-wrap items-center gap-1.5">
+                                <span className="truncate">{item.produceName}</span>
                                 <span className="font-mono-num text-xs text-[#6e4a2e]">×{qty}</span>
+                                {quality === 'giant' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-orange-600 text-white font-bold text-[10px]">
+                                    ✦ Riesen (4×)
+                                  </span>
+                                )}
+                                {quality === 'gold' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white font-bold text-[10px]">
+                                    ★ Gold (2,5×)
+                                  </span>
+                                )}
                               </div>
                               <div className="text-xs text-[#5c4632] font-mono-num flex flex-wrap items-center gap-1.5">
                                 <span>{unitPrice} Münzen/Stk.</span>
@@ -251,15 +299,15 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                               </div>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 shrink-0 ml-2">
                             <button
-                              onClick={() => onSellItem(id, 1)}
+                              onClick={() => onSellItem(id, 1, quality)}
                               className="px-2.5 py-1.5 rounded-lg bg-[#efe6d5] hover:bg-[#e2d3ba] text-xs font-semibold"
                             >
                               1×
                             </button>
                             <button
-                              onClick={() => onSellItem(id, qty)}
+                              onClick={() => onSellItem(id, qty, quality)}
                               className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
                             >
                               Alle ({unitPrice * qty})

@@ -18,6 +18,12 @@ import {
   VillageHouseStyle,
 } from '../data/village';
 import { THEME_PARK_ATTRACTIONS, THEME_PARK_BOUNDS } from '../data/themePark';
+import {
+  MUSEUM_BOUNDS,
+  TRAIN_STATION_BOUNDS,
+  TRAIN_STAY_DURATION_MS,
+  TRAIN_UNLOCK_LEVEL,
+} from '../data/museumAndTrain';
 import { isFenceLike, isRoamingAnimal, SANTA_DROP_DELAY_MS } from '../engine/gameLogic';
 import {
   AvatarConfig,
@@ -30,6 +36,7 @@ import {
   GameState,
   HouseState,
   MailboxState,
+  MuseumState,
   PetType,
   PlayerPosition,
   PostmanState,
@@ -39,6 +46,7 @@ import {
   ThemeParkState,
   TileData,
   ToolType,
+  TrainStationState,
   UfoAbductionAnimation,
   VillageBusinessId,
   VillageFireState,
@@ -443,6 +451,33 @@ export function drawTile(
   const sunDy = highGraphics && shadowSpec?.active ? shadowSpec.dy : 0;
   const sunAlpha = highGraphics && shadowSpec?.active ? shadowSpec.alpha : 0.22;
 
+  const isQualityEligible =
+    tile.entity.category === 'crop' ||
+    tile.entity.category === 'mushroom' ||
+    tile.entity.category === 'tree';
+  const qualityMode = isQualityEligible && tile.entity.ready ? tile.entity.quality : undefined;
+  const isQualityGold = qualityMode === 'gold';
+  const isQualityGiant = qualityMode === 'giant';
+
+  if (isQualityGold || isQualityGiant) {
+    const pulse = 0.2 + 0.08 * Math.sin(tick * 0.14 + tile.x + tile.y);
+    ctx.fillStyle = isQualityGiant
+      ? `rgba(251, 146, 60, ${(pulse + 0.06).toFixed(2)})`
+      : `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(ox + tilePx / 2, oy + tilePx * 0.56, tilePx * (isQualityGiant ? 0.52 : 0.44), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (isQualityGiant) {
+    ctx.save();
+    const cx = ox + tilePx / 2;
+    const cy = oy + tilePx * 0.78;
+    ctx.translate(cx, cy);
+    ctx.scale(1.22, 1.22);
+    ctx.translate(-cx, -cy);
+  }
+
   if (tile.entity.category === 'crop') {
     if (tile.entity.withered) {
       // Dried-out withered crop stalks
@@ -768,7 +803,31 @@ export function drawTile(
         }
       }
     }
-  } else if (tile.entity.category === 'decoration') {
+  }
+
+  if (isQualityGiant) {
+    ctx.restore();
+  }
+
+  if (isQualityGold || isQualityGiant) {
+    const tw = Math.floor(tick / 8 + tile.x * 3 + tile.y) % 4;
+    // Crisp quality star / giant crown sparkles
+    px(ctx, ox, oy, 1, 1, 3, 3, isQualityGiant ? '#f97316' : '#eab308', s);
+    px(ctx, ox, oy, 2, 2, 1, 1, '#fef9c3', s);
+    if (isQualityGiant) {
+      px(ctx, ox, oy, 1, 0, 1, 1, '#fde047', s);
+      px(ctx, ox, oy, 3, 0, 1, 1, '#fde047', s);
+    }
+    if (tw === 0 || tw === 2) {
+      px(ctx, ox, oy, 12, 3, 2, 2, '#ffffff', s);
+      px(ctx, ox, oy, 3, 11, 2, 2, '#fef08a', s);
+    } else {
+      px(ctx, ox, oy, 10, 1, 2, 2, '#fde047', s);
+      px(ctx, ox, oy, 12, 10, 2, 2, isQualityGiant ? '#fed7aa' : '#ffffff', s);
+    }
+  }
+
+  if (tile.entity.category === 'decoration') {
     const nFence = Boolean(tiles?.[tile.y - 1]?.[tile.x]?.entity && isFenceLike(tiles[tile.y - 1][tile.x].entity?.itemId));
     const sFence = Boolean(tiles?.[tile.y + 1]?.[tile.x]?.entity && isFenceLike(tiles[tile.y + 1][tile.x].entity?.itemId));
     const eFence = Boolean(tiles?.[tile.y]?.[tile.x + 1]?.entity && isFenceLike(tiles[tile.y][tile.x + 1].entity?.itemId));
@@ -1338,6 +1397,43 @@ export function drawTile(
       const floatOff = Math.floor(tick / 14) % 2;
       px(ctx, ox, oy, 7, 1 - floatOff, 2, 2, '#7dd3fc', s);
       px(ctx, ox, oy, 7, 7, 2, 2, '#38bdf8', s);
+    } else if (item.id === 'station_clock') {
+      // Historische Bahnhofsuhr (cast-iron post + glowing brass railway clock)
+      px(ctx, ox, oy, 5, 13, 6, 2, 'rgba(0,0,0,0.22)', s);
+      px(ctx, ox, oy, 5, 12, 6, 2, '#1e293b', s); // cast-iron base
+      px(ctx, ox, oy, 7, 6, 2, 6, '#334155', s); // iron pillar
+      px(ctx, ox, oy, 4, 1, 8, 6, '#b45309', s); // brass casing
+      px(ctx, ox, oy, 5, 2, 6, 4, nightFactor > 0.25 ? '#fef9c3' : '#f8fafc', s); // dial
+      px(ctx, ox, oy, 7, 3, 1, 2, '#0f172a', s); // clock hand vertical
+      px(ctx, ox, oy, 7, 4, 2, 1, '#dc2626', s); // clock hand horizontal
+      px(ctx, ox, oy, 7, 0, 2, 1, '#facc15', s); // finial
+    } else if (item.id === 'vintage_locomotive_decor') {
+      // Nostalgie-Lokomotive (heritage steam locomotive miniature on gravel plinth)
+      px(ctx, ox, oy, 1, 13, 14, 2, 'rgba(0,0,0,0.22)', s);
+      px(ctx, ox, oy, 1, 12, 14, 2, '#64748b', s); // rail plinth
+      px(ctx, ox, oy, 2, 7, 8, 4, '#15803d', s); // boiler green
+      px(ctx, ox, oy, 10, 4, 4, 7, '#166534', s); // cab
+      px(ctx, ox, oy, 9, 3, 5, 2, '#b91c1c', s); // cab roof
+      px(ctx, ox, oy, 11, 5, 2, 2, '#fef08a', s); // cab window
+      px(ctx, ox, oy, 3, 4, 2, 3, '#1e293b', s); // smokestack
+      px(ctx, ox, oy, 1, 8, 1, 2, '#facc15', s); // brass headlamp
+      px(ctx, ox, oy, 3, 10, 3, 3, '#dc2626', s); // red drive wheel
+      px(ctx, ox, oy, 7, 10, 3, 3, '#dc2626', s);
+      px(ctx, ox, oy, 11, 10, 2, 2, '#475569', s);
+      const puff = Math.floor(tick / 12) % 3;
+      px(ctx, ox, oy, 3 + puff, 2 - puff, 2, 2, 'rgba(241,245,249,0.78)', s);
+    } else if (item.id === 'museum_sun_globe') {
+      // Sonnental-Globus (white marble pedestal + golden armillary sun globe)
+      px(ctx, ox, oy, 4, 13, 8, 2, 'rgba(0,0,0,0.2)', s);
+      px(ctx, ox, oy, 4, 10, 8, 4, '#e2e8f0', s); // marble base
+      px(ctx, ox, oy, 5, 9, 6, 1, '#94a3b8', s);
+      px(ctx, ox, oy, 6, 8, 4, 1, '#ca8a04', s); // brass cradle
+      px(ctx, ox, oy, 5, 2, 6, 6, '#facc15', s); // golden globe ring
+      px(ctx, ox, oy, 6, 3, 4, 4, '#0284c7', s); // sapphire globe core
+      px(ctx, ox, oy, 4, 4, 8, 2, '#fde047', s); // equatorial brass ring
+      if (Math.floor(tick / 10) % 2 === 0) {
+        px(ctx, ox, oy, 7, 1, 2, 1, '#ffffff', s);
+      }
     }
   }
 
@@ -1700,7 +1796,12 @@ export function drawValleyWorld(
   isHoverThemePark = false,
   highGraphics = false,
   weather: WeatherType = 'sunny',
-  shadowSpec?: SunShadowSpec
+  shadowSpec?: SunShadowSpec,
+  museum?: MuseumState,
+  trainStation?: TrainStationState,
+  isHoverMuseum = false,
+  isHoverTrainStation = false,
+  playerLevel = 1
 ) {
   const s = tilePx / 16;
   const colors = getSeasonGrassColors(season);
@@ -1736,15 +1837,20 @@ export function drawValleyWorld(
         (wy === WORLD_SIZE - 2 && wx >= 4 && wx <= WORLD_SIZE - 2);
 
       // Cobblestone village path leading from north village gate (wx=7..8, wy=0..2), farmhouse road (wx=3..8, wy=3),
-      // Hofladen (wx=3, wy=4..6), south bridge, AND Theme Park North/East connectors!
+      // Hofladen (wx=3, wy=4..6), Museum promenade (wx=9..13, wy=3), south bridge & Bahnhof road (wx=14..18, wy=24),
+      // AND Theme Park North/East connectors!
       const isParkConnector =
         ((wx === -9 || wx === -8) && wy === 0) ||
         (wy === 7 && wx >= -1 && wx <= 3);
+      const isMuseumPath = wy === 3 && wx >= 9 && wx <= 13;
+      const isStationPath = wy === 24 && wx >= 14 && wx <= 18;
       const isVillageRoad =
         ((wx === 7 || wx === 8) && wy >= 0 && wy <= 2) ||
         (wy === 3 && wx >= 3 && wx <= WORLD_MARGIN + 4) ||
         (wx === 3 && wy >= 4 && wy <= 6) ||
         (wx === 14 && wy >= WORLD_SIZE - 4 && wy < WORLD_SIZE) ||
+        isMuseumPath ||
+        isStationPath ||
         isParkConnector;
 
       if (isRiver) {
@@ -1887,6 +1993,8 @@ export function drawValleyWorld(
 
       // Keep riverbank walkable & scenic with extra meadow blossoms along wx === WORLD_SIZE - 3
       const nearRiver = wx === WORLD_SIZE - 3 && wy >= 2 && wy <= WORLD_SIZE - 3;
+      const nearMuseum = wx >= 10 && wx <= 14 && wy >= 0 && wy <= 3;
+      const nearTrainStation = wx >= 15 && wx <= WORLD_SIZE - 1 && wy >= 23 && wy <= 25;
 
       // Outer border forest trees, rocks, and MANY wildflowers!
       const hash = Math.abs(wx * 31 + wy * 17) % 13;
@@ -1902,7 +2010,17 @@ export function drawValleyWorld(
         continue;
       }
 
-      if (!nearRiver && (isWestForestEdge || isInnerEdgeTree || (wy === 0 && wx >= 0) || wx === WORLD_SIZE - 1 || wy === WORLD_SIZE - 1 || hash <= 2)) {
+      if (
+        !nearRiver &&
+        !nearMuseum &&
+        !nearTrainStation &&
+        (isWestForestEdge ||
+          isInnerEdgeTree ||
+          (wy === 0 && wx >= 0) ||
+          wx === WORLD_SIZE - 1 ||
+          wy === WORLD_SIZE - 1 ||
+          hash <= 2)
+      ) {
         // Pine / Oak pixel tree
         const treeSway = highGraphics
           ? Math.round(Math.sin(tick * (0.06 * windMult) + wx * 0.7 + wy * 0.5) * (0.4 * windMult))
@@ -1970,6 +2088,277 @@ export function drawValleyWorld(
       ctx.lineWidth = Math.max(2, Math.round(s * 1.2));
       ctx.strokeRect(mx + 2 * s, my + 3 * s, 28 * s, 25 * s);
     }
+  }
+
+  // Dorf-Museum & Ausstellungshalle (wx 10.5..14.0, wy 0.5..2.9)
+  drawVillageMuseum(ctx, tilePx, season, tick, nightFactor, museum, isHoverMuseum, highGraphics, shadowSpec);
+
+  // Dorf-Bahnhof & Güterzug-Export (wx 16.4..20.8, wy 23.9..25.6 + track across East River)
+  drawTrainStationAndTrack(
+    ctx,
+    tilePx,
+    season,
+    tick,
+    nightFactor,
+    trainStation,
+    isHoverTrainStation,
+    playerLevel,
+    highGraphics,
+    shadowSpec
+  );
+}
+
+export function drawVillageMuseum(
+  ctx: CanvasRenderingContext2D,
+  tilePx: number,
+  season: Season,
+  tick: number,
+  nightFactor = 0,
+  museum?: MuseumState,
+  isHovered = false,
+  highGraphics = false,
+  shadowSpec?: SunShadowSpec
+) {
+  const s = tilePx / 16;
+  const ox = MUSEUM_BOUNDS.x * tilePx;
+  const oy = MUSEUM_BOUNDS.y * tilePx;
+  const wPx = Math.round(MUSEUM_BOUNDS.width * 16); // 56px
+  const hPx = Math.round(MUSEUM_BOUNDS.height * 16); // ~38px
+  const donatedCount = (museum?.donatedIds || []).length;
+
+  // Sun / base shadow
+  if (highGraphics && shadowSpec?.active) {
+    px(ctx, ox, oy, 2 + shadowSpec.dx * 0.9, hPx - 3 + shadowSpec.dy * 0.7, wPx - 2, 6, `rgba(0,0,0,${shadowSpec.alpha.toFixed(2)})`, s);
+  } else {
+    px(ctx, ox, oy, 2, hPx - 2, wPx - 2, 4, 'rgba(0,0,0,0.22)', s);
+  }
+
+  // Stone foundation & entry stairs
+  px(ctx, ox, oy, 2, 16, wPx - 4, 21, '#e7dec8', s); // limestone wall
+  px(ctx, ox, oy, 1, 33, wPx - 2, 5, '#cbd5e1', s); // marble steps
+  px(ctx, ox, oy, 20, 35, 16, 4, '#94a3b8', s); // center step shadow
+
+  // Classical triangular pediment & shingled slate/terracotta roof
+  px(ctx, ox, oy, 0, 12, wPx, 5, '#9a3412', s);
+  px(ctx, ox, oy, 4, 8, wPx - 8, 5, '#b45309', s);
+  px(ctx, ox, oy, 10, 4, wPx - 20, 5, '#9a3412', s);
+  px(ctx, ox, oy, 18, 1, wPx - 36, 4, season === 'winter' ? '#e2e8f0' : '#7c2d12', s);
+  if (season === 'winter') {
+    px(ctx, ox, oy, 2, 11, wPx - 4, 2, '#f8fafc', s);
+  }
+
+  // Golden frieze & central museum sun emblem
+  px(ctx, ox, oy, 4, 15, wPx - 8, 2, '#d97706', s);
+  px(ctx, ox, oy, 24, 6, 8, 7, '#facc15', s);
+  px(ctx, ox, oy, 26, 8, 4, 3, donatedCount >= 18 ? '#38bdf8' : '#fef08a', s);
+  if (donatedCount >= 18 && Math.floor(tick / 10) % 2 === 0) {
+    px(ctx, ox, oy, 27, 4, 2, 2, '#ffffff', s);
+  }
+
+  // 4 Classical Marble Columns
+  const colPositions = [4, 14, 38, 48];
+  for (const cx of colPositions) {
+    px(ctx, ox, oy, cx, 17, 4, 16, '#f8fafc', s);
+    px(ctx, ox, oy, cx + 3, 17, 1, 16, '#cbd5e1', s);
+    px(ctx, ox, oy, cx - 1, 17, 6, 2, '#e2e8f0', s);
+    px(ctx, ox, oy, cx - 1, 31, 6, 2, '#e2e8f0', s);
+  }
+
+  // Arched Oak Double Door + Exhibit Showcase Windows
+  px(ctx, ox, oy, 22, 21, 12, 13, '#78350f', s);
+  px(ctx, ox, oy, 24, 22, 8, 12, '#92400e', s);
+  px(ctx, ox, oy, 27, 22, 2, 12, '#451a03', s);
+  px(ctx, ox, oy, 25, 27, 1, 2, '#facc15', s);
+  px(ctx, ox, oy, 30, 27, 1, 2, '#facc15', s);
+
+  // Illuminated gallery windows
+  const winCol = nightFactor > 0.25 ? '#fef08a' : '#bae6fd';
+  px(ctx, ox, oy, 9, 21, 4, 7, '#475569', s);
+  px(ctx, ox, oy, 10, 22, 2, 5, winCol, s);
+  px(ctx, ox, oy, 43, 21, 4, 7, '#475569', s);
+  px(ctx, ox, oy, 44, 22, 2, 5, winCol, s);
+
+  // Decorative banners flanking entrance (more vibrant as wings fill up)
+  px(ctx, ox, oy, 19, 20, 2, 9, donatedCount >= 6 ? '#2563eb' : '#64748b', s);
+  px(ctx, ox, oy, 35, 20, 2, 9, donatedCount >= 12 ? '#eab308' : '#64748b', s);
+
+  if (isHovered) {
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = Math.max(2, Math.round(s * 1.2));
+    ctx.strokeRect(ox, oy, wPx * s, hPx * s);
+  }
+}
+
+export function drawTrainStationAndTrack(
+  ctx: CanvasRenderingContext2D,
+  tilePx: number,
+  season: Season,
+  tick: number,
+  nightFactor = 0,
+  trainStation?: TrainStationState,
+  isHovered = false,
+  playerLevel = 1,
+  highGraphics = false,
+  shadowSpec?: SunShadowSpec
+) {
+  const s = tilePx / 16;
+
+  // 1. Gravel ballast & wooden railway sleepers along trackY (wx 15.2 .. 28.5), crossing East River at wx=26!
+  const trackStartPx = 15.2 * tilePx;
+  const trackEndPx = (WORLD_SIZE + 0.5) * tilePx;
+  const trackY = TRAIN_STATION_BOUNDS.trackY * tilePx;
+
+  // Gravel track bed
+  ctx.fillStyle = '#57534e';
+  ctx.fillRect(trackStartPx, trackY - 3 * s, trackEndPx - trackStartPx, 8 * s);
+
+  // Steel railway bridge deck over East River (wx = 26)
+  const riverDeckX = (WORLD_SIZE - 2) * tilePx;
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(riverDeckX - 2 * s, trackY - 5 * s, tilePx + 4 * s, 12 * s);
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(riverDeckX - 2 * s, trackY - 5 * s, tilePx + 4 * s, 2 * s);
+  ctx.fillRect(riverDeckX - 2 * s, trackY + 5 * s, tilePx + 4 * s, 2 * s);
+
+  // Wooden sleepers every 6 scaled pixels
+  ctx.fillStyle = '#78350f';
+  for (let rx = trackStartPx + 2 * s; rx < trackEndPx; rx += 6 * s) {
+    ctx.fillRect(rx, trackY - 3 * s, 2 * s, 8 * s);
+  }
+  // Twin steel rails
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(trackStartPx, trackY - 1 * s, trackEndPx - trackStartPx, 1.5 * s);
+  ctx.fillRect(trackStartPx, trackY + 2.5 * s, trackEndPx - trackStartPx, 1.5 * s);
+
+  // Red & timber railway buffer stop at wx = 15.2
+  px(ctx, 15.2 * tilePx, trackY - 5 * s, 0, 0, 5, 9, '#78350f', s);
+  px(ctx, 15.2 * tilePx, trackY - 4 * s, 1, 1, 3, 3, '#dc2626', s);
+
+  // 2. Cobblestone & timber station platform (wx 16.3 .. 21.0, wy 24.85 .. 25.25)
+  const platX = 16.3 * tilePx;
+  const platY = 24.75 * tilePx;
+  const platW = 4.7 * tilePx;
+  const platH = 0.5 * tilePx;
+  ctx.fillStyle = '#d6c4a8';
+  ctx.fillRect(platX, platY, platW, platH);
+  ctx.fillStyle = '#92400e';
+  ctx.fillRect(platX, platY + platH - 2 * s, platW, 2 * s);
+
+  // 3. Half-Timbered Brick Railway Station House (TRAIN_STATION_BOUNDS)
+  const ox = TRAIN_STATION_BOUNDS.x * tilePx;
+  const oy = TRAIN_STATION_BOUNDS.y * tilePx;
+  const wPx = Math.round(TRAIN_STATION_BOUNDS.width * 16); // ~70
+  const bHPx = 16; // building height above platform
+
+  if (highGraphics && shadowSpec?.active) {
+    px(ctx, ox, oy, 2 + shadowSpec.dx * 0.7, 13 + shadowSpec.dy * 0.5, wPx - 4, 4, `rgba(0,0,0,${shadowSpec.alpha.toFixed(2)})`, s);
+  }
+
+  // Brick/plaster walls + pitched station roof
+  px(ctx, ox, oy, 4, 5, wPx - 8, bHPx - 2, '#f1e7d5', s);
+  px(ctx, ox, oy, 4, 5, wPx - 8, 2, '#78350f', s); // timber beam
+  px(ctx, ox, oy, 2, 1, wPx - 4, 6, '#991b1b', s); // tiled roof
+  px(ctx, ox, oy, 5, -1, wPx - 10, 3, season === 'winter' ? '#f8fafc' : '#b91c1c', s);
+  // Chimney
+  px(ctx, ox, oy, 12, -3, 4, 4, '#57534e', s);
+
+  // Station waiting door & windows
+  px(ctx, ox, oy, 26, 9, 8, 10, '#78350f', s);
+  px(ctx, ox, oy, 28, 10, 4, 9, '#92400e', s);
+  const stWin = nightFactor > 0.25 ? '#fef08a' : '#bae6fd';
+  px(ctx, ox, oy, 11, 9, 8, 6, '#475569', s);
+  px(ctx, ox, oy, 12, 10, 6, 4, stWin, s);
+  px(ctx, ox, oy, 42, 9, 8, 6, '#475569', s);
+  px(ctx, ox, oy, 43, 10, 6, 4, stWin, s);
+
+  // Station clock above entrance
+  px(ctx, ox, oy, 27, 2, 6, 6, '#1e293b', s);
+  px(ctx, ox, oy, 28, 3, 4, 4, '#fef9c3', s);
+  px(ctx, ox, oy, 30, 4, 1, 2, '#0f172a', s);
+
+  // Freight signal lamp beside track (green when train present, amber/red otherwise)
+  const unlocked = playerLevel >= TRAIN_UNLOCK_LEVEL;
+  const signalActive = Boolean(trainStation?.active);
+  px(ctx, ox, oy, wPx - 6, 4, 2, 15, '#334155', s);
+  px(ctx, ox, oy, wPx - 8, 2, 6, 5, '#1e293b', s);
+  px(
+    ctx,
+    ox,
+    oy,
+    wPx - 7,
+    3,
+    4,
+    3,
+    !unlocked ? '#94a3b8' : signalActive ? '#22c55e' : '#ef4444',
+    s
+  );
+
+  // Cargo crates waiting on platform
+  px(ctx, ox, oy, 54, 14, 6, 5, '#b45309', s);
+  px(ctx, ox, oy, 55, 15, 4, 3, '#d97706', s);
+
+  // 4. Animated Steam Freight Train + 3 Cargo Wagons when active!
+  if (trainStation?.active) {
+    // Smooth entry slide over first 2.5 seconds of stay
+    const elapsedStay = Math.max(0, TRAIN_STAY_DURATION_MS - trainStation.remainingMs);
+    const arriveT = Math.min(1, elapsedStay / 2500);
+    const ease = 1 - Math.pow(1 - arriveT, 3);
+    const trainStartTile = 28 - (28 - 16.5) * ease;
+    const tx = trainStartTile * tilePx;
+    const ty = trackY - 12 * s;
+
+    // Locomotive facing west
+    px(ctx, tx, ty, 2, 11, 24, 3, 'rgba(0,0,0,0.28)', s);
+    px(ctx, tx, ty, 3, 4, 15, 7, '#1e293b', s); // boiler
+    px(ctx, tx, ty, 3, 5, 14, 2, '#dc2626', s); // red stripe
+    px(ctx, tx, ty, 18, 1, 8, 10, '#991b1b', s); // cab
+    px(ctx, tx, ty, 17, 0, 10, 2, '#451a03', s); // cab roof
+    px(ctx, tx, ty, 20, 3, 4, 4, '#fef08a', s); // cab window
+    px(ctx, tx, ty, 5, 0, 3, 4, '#0f172a', s); // smokestack
+    px(ctx, tx, ty, 1, 6, 2, 3, '#facc15', s); // headlamp
+    if (nightFactor > 0.25) {
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+      ctx.beginPath();
+      ctx.moveTo(tx + 1 * s, ty + 7 * s);
+      ctx.lineTo(tx - 24 * s, ty + 2 * s);
+      ctx.lineTo(tx - 24 * s, ty + 13 * s);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Red locomotive wheels
+    for (const wxOff of [5, 11, 16, 21]) {
+      px(ctx, tx, ty, wxOff, 10, 4, 4, '#dc2626', s);
+      px(ctx, tx, ty, wxOff + 1, 11, 2, 2, '#94a3b8', s);
+    }
+    // Animated steam puffs from locomotive chimney
+    const puffPhase = Math.floor(tick / 10) % 4;
+    px(ctx, tx, ty, 5 + puffPhase * 2, -3 - puffPhase, 4, 3, 'rgba(248, 250, 252, 0.85)', s);
+    px(ctx, tx, ty, 9 + puffPhase * 2, -6 - puffPhase, 5, 3, 'rgba(226, 232, 240, 0.65)', s);
+
+    // 3 Freight Wagons trailing behind locomotive
+    const wagonColors = ['#b45309', '#0369a1', '#15803d'];
+    (trainStation.crates || []).slice(0, 3).forEach((crate, idx) => {
+      const wxOff = 29 + idx * 23;
+      const wCol = wagonColors[idx % wagonColors.length];
+      px(ctx, tx, ty, wxOff - 3, 9, 3, 2, '#475569', s); // coupling
+      px(ctx, tx, ty, wxOff, 3, 20, 8, wCol, s); // wagon body
+      px(ctx, tx, ty, wxOff + 1, 2, 18, 2, crate.loaded ? '#facc15' : '#cbd5e1', s);
+      // Loaded cargo crates visibly stacked inside wagon
+      if (crate.loaded) {
+        px(ctx, tx, ty, wxOff + 3, 4, 6, 5, '#fef08a', s);
+        px(ctx, tx, ty, wxOff + 11, 4, 6, 5, '#fde047', s);
+      } else {
+        px(ctx, tx, ty, wxOff + 4, 5, 12, 4, 'rgba(15,23,42,0.35)', s);
+      }
+      px(ctx, tx, ty, wxOff + 3, 10, 4, 4, '#1e293b', s);
+      px(ctx, tx, ty, wxOff + 13, 10, 4, 4, '#1e293b', s);
+    });
+  }
+
+  if (isHovered) {
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = Math.max(2, Math.round(s * 1.2));
+    ctx.strokeRect(ox - 2 * s, oy - 3 * s, (wPx + 4) * s, 26 * s);
   }
 }
 
@@ -4121,16 +4510,26 @@ export function drawPixelWorker(
     // Wide straw sunhat
     px(ctx, ox, bodyOy, 2, 2, 12, 1, worker.hatColor, scale);
     px(ctx, ox, bodyOy, 4, 0, 8, 2, '#fde047', scale);
-    px(ctx, ox, bodyOy, 4, 1, 8, 1, '#15803d', scale);
+    px(ctx, ox, bodyOy, 4, 1, 8, 1, worker.promoted ? '#f59e0b' : '#15803d', scale);
   } else if (worker.role === 'rancher') {
     // Ranch cowboy hat
     px(ctx, ox, bodyOy, 2, 2, 12, 1, worker.hatColor, scale);
     px(ctx, ox, bodyOy, 4, 0, 8, 2, worker.hatColor, scale);
-    px(ctx, ox, bodyOy, 5, 1, 6, 1, '#f59e0b', scale);
+    px(ctx, ox, bodyOy, 5, 1, 6, 1, worker.promoted ? '#fde047' : '#f59e0b', scale);
   } else {
     // Allrounder worker cap
     px(ctx, ox, bodyOy, 4, 1, 8, 2, worker.outfitColor, scale);
     px(ctx, ox, bodyOy, 4, 2, 10, 1, worker.hatColor, scale);
+    if (worker.promoted) {
+      px(ctx, ox, bodyOy, 4, 1, 8, 1, '#facc15', scale);
+    }
+  }
+
+  // Promoted foreman golden chest emblem & shoulder chevrons
+  if (worker.promoted) {
+    px(ctx, ox, bodyOy, 4, 8, 1, 1, '#facc15', scale);
+    px(ctx, ox, bodyOy, 11, 8, 1, 1, '#facc15', scale);
+    px(ctx, ox, bodyOy, 7, 10, 2, 2, '#fde047', scale);
   }
 
   // Handheld warm lamp when awake/working in the evening or night!

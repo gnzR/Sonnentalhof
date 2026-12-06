@@ -38,6 +38,14 @@ export const AlmanachModal: React.FC<AlmanachModalProps> = ({ gameState, onClose
     () => new Set(gameState.almanac?.discoveredIds || []),
     [gameState.almanac?.discoveredIds]
   );
+  const goldDiscoveredSet = useMemo(
+    () => new Set(gameState.almanac?.qualityDiscovered?.gold || []),
+    [gameState.almanac?.qualityDiscovered?.gold]
+  );
+  const giantDiscoveredSet = useMemo(
+    () => new Set(gameState.almanac?.qualityDiscovered?.giant || []),
+    [gameState.almanac?.qualityDiscovered?.giant]
+  );
   const fishRecords = gameState.almanac?.fishRecords || {};
   const bonuses = useMemo(() => getAlmanacBonuses(gameState.almanac), [gameState.almanac]);
 
@@ -88,7 +96,7 @@ export const AlmanachModal: React.FC<AlmanachModalProps> = ({ gameState, onClose
             <div>
               <h2 className="font-display text-xl font-bold">Hof-Almanach &amp; Fisch-Rekordbuch</h2>
               <p className="text-xs text-amber-200/90 mt-0.5 font-mono-num">
-                Entdeckte Einträge: {bonuses.unlockedCount} / {bonuses.totalCount} ({pct} %) · Schaltet dauerhafte Hof-Boni frei
+                Entdeckte Einträge: {bonuses.unlockedCount} / {bonuses.totalCount} ({pct} %) · ★ Gold: {goldDiscoveredSet.size} · ✦ Riesen: {giantDiscoveredSet.size}
               </p>
             </div>
           </div>
@@ -271,13 +279,39 @@ export const AlmanachModal: React.FC<AlmanachModalProps> = ({ gameState, onClose
                       )}
                     </div>
                   ) : (
-                    <div className="pt-2 border-t border-[#efe6d5] text-[11px] font-mono-num text-[#5c4632] flex flex-wrap gap-x-2.5 gap-y-0.5">
-                      <span>Basiswert: {metaItem.sellPrice} M</span>
-                      {metaItem.growthMs > 0 && <span>· Reife: {formatDurationMs(metaItem.growthMs)}</span>}
-                      {metaItem.regrowMs && <span>· Nachwachsen: {formatDurationMs(metaItem.regrowMs)}</span>}
-                      <span>· Saison: {metaItem.seasons.map((s) => SEASON_LABELS[s]).join(', ')}</span>
-                      {metaItem.weatherAffinity && (
-                        <span>· Mag {WEATHER_META[metaItem.weatherAffinity].label}</span>
+                    <div className="pt-2 border-t border-[#efe6d5] space-y-1.5">
+                      <div className="text-[11px] font-mono-num text-[#5c4632] flex flex-wrap gap-x-2.5 gap-y-0.5">
+                        <span>Basiswert: {metaItem.sellPrice} M</span>
+                        {metaItem.growthMs > 0 && <span>· Reife: {formatDurationMs(metaItem.growthMs)}</span>}
+                        {metaItem.regrowMs && <span>· Nachwachsen: {formatDurationMs(metaItem.regrowMs)}</span>}
+                        <span>· Saison: {metaItem.seasons.map((s) => SEASON_LABELS[s]).join(', ')}</span>
+                        {metaItem.weatherAffinity && (
+                          <span>· Mag {WEATHER_META[metaItem.weatherAffinity].label}</span>
+                        )}
+                      </div>
+                      {(metaItem.category === 'crop' ||
+                        metaItem.category === 'mushroom' ||
+                        metaItem.category === 'tree') && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+                          <span
+                            className={`px-2 py-0.5 rounded border ${
+                              goldDiscoveredSet.has(metaItem.id)
+                                ? 'bg-amber-100 border-amber-400 text-amber-900'
+                                : 'bg-[#f4efe5] border-[#ded3be] text-[#9b8468]'
+                            }`}
+                          >
+                            {goldDiscoveredSet.has(metaItem.id) ? '★ Gold-Ernte ✓' : '★ Gold: Noch offen'}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded border ${
+                              giantDiscoveredSet.has(metaItem.id)
+                                ? 'bg-orange-100 border-orange-400 text-orange-900'
+                                : 'bg-[#f4efe5] border-[#ded3be] text-[#9b8468]'
+                            }`}
+                          >
+                            {giantDiscoveredSet.has(metaItem.id) ? '✦ Riesen-Ernte ✓' : '✦ Riesen: Noch offen'}
+                          </span>
+                        </div>
                       )}
                     </div>
                   )}

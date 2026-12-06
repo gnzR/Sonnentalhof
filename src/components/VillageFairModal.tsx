@@ -21,12 +21,12 @@ import {
   getDayInSeason,
   getSeasonFairKey,
 } from '../engine/gameLogic';
-import { FairMedal, GameState } from '../types/game';
+import { FairMedal, GameState, HarvestQuality } from '../types/game';
 
 interface VillageFairModalProps {
   gameState: GameState;
   onClose: () => void;
-  onSubmitFair: (showcaseItemId?: string) => void;
+  onSubmitFair: (showcaseItemId?: string, showcaseQuality?: HarvestQuality) => void;
 }
 
 const MEDAL_META: Record<FairMedal, { label: string; badgeClass: string; decorId: string }> = {
@@ -52,24 +52,41 @@ export const VillageFairModal: React.FC<VillageFairModalProps> = ({
   onClose,
   onSubmitFair,
 }) => {
-  const inventoryItems = useMemo(
-    () =>
-      Object.entries(gameState.inventory)
-        .filter(([, qty]) => qty > 0)
-        .map(([id, qty]) => ({ item: CATALOG_BY_ID[id], qty }))
-        .filter((entry) => Boolean(entry.item))
-        .sort((a, b) => (b.item?.sellPrice || 0) - (a.item?.sellPrice || 0)),
-    [gameState.inventory]
+  const inventoryItems = useMemo(() => {
+    const entries: { item: NonNullable<(typeof CATALOG_BY_ID)[string]>; qty: number; quality: HarvestQuality }[] = [];
+    Object.entries(gameState.qualityInventory?.giant || {}).forEach(([id, qty]) => {
+      const item = CATALOG_BY_ID[id];
+      if (qty > 0 && item) entries.push({ item, qty, quality: 'giant' });
+    });
+    Object.entries(gameState.qualityInventory?.gold || {}).forEach(([id, qty]) => {
+      const item = CATALOG_BY_ID[id];
+      if (qty > 0 && item) entries.push({ item, qty, quality: 'gold' });
+    });
+    Object.entries(gameState.inventory).forEach(([id, qty]) => {
+      const item = CATALOG_BY_ID[id];
+      if (qty > 0 && item) entries.push({ item, qty, quality: 'normal' });
+    });
+    return entries.sort((a, b) => {
+      const valA = a.item.sellPrice * (a.quality === 'giant' ? 4 : a.quality === 'gold' ? 2.5 : 1);
+      const valB = b.item.sellPrice * (b.quality === 'giant' ? 4 : b.quality === 'gold' ? 2.5 : 1);
+      return valB - valA;
+    });
+  }, [gameState.inventory, gameState.qualityInventory]);
+
+  const [selectedShowcase, setSelectedShowcase] = useState<{ itemId: string; quality: HarvestQuality } | null>(() =>
+    inventoryItems[0] ? { itemId: inventoryItems[0].item.id, quality: inventoryItems[0].quality } : null
   );
 
-  const [selectedShowcaseId, setSelectedShowcaseId] = useState<string>(
-    () => inventoryItems[0]?.item.id || ''
-  );
-
-  const activeShowcaseId =
-    selectedShowcaseId && (gameState.inventory[selectedShowcaseId] || 0) > 0
-      ? selectedShowcaseId
-      : '';
+  const activeShowcase = useMemo(() => {
+    if (!selectedShowcase) return null;
+    const bag =
+      selectedShowcase.quality === 'giant'
+        ? gameState.qualityInventory?.giant
+        : selectedShowcase.quality === 'gold'
+        ? gameState.qualityInventory?.gold
+        : gameState.inventory;
+    return (bag?.[selectedShowcase.itemId] || 0) > 0 ? selectedShowcase : null;
+  }, [gameState.inventory, gameState.qualityInventory, selectedShowcase]);
 
   const dayInSeason = getDayInSeason(gameState.day);
   const fairKey = getSeasonFairKey(gameState.day, gameState.season);
@@ -79,8 +96,8 @@ export const VillageFairModal: React.FC<VillageFairModalProps> = ({
 
   const farmCharm = useMemo(() => calculateFarmCharm(gameState.tiles), [gameState.tiles]);
   const preview = useMemo(
-    () => evaluateVillageFair(gameState, activeShowcaseId || undefined),
-    [gameState, activeShowcaseId]
+    () => evaluateVillageFair(gameState, activeShowcase?.itemId, activeShowcase?.quality || 'normal'),
+    [gameState, activeShowcase]
   );
 
   const medals = gameState.villageFair?.medals || { bronze: 0, silver: 0, gold: 0 };
@@ -170,11 +187,11 @@ export const VillageFairModal: React.FC<VillageFairModalProps> = ({
                 <Medal className="w-4 h-4 text-amber-600" />
                 <span>Prachtstück-Ausstellung</span>
               </div>
-              <div className="font-mono-num text-2xl font-bold text-[#2b2118] mt-1">
-                {preview.produceScore} <span className="text-xs font-normal text-[#785c42]">/ 130 Pkt</span>
+                <div className="font-mono-num text-2xl font-bold text-[#2b2118] mt-1">
+                {preview.produceScore} <span className="text-xs font-normal text-[#785c42]">/ 165 Pkt</span>
               </div>
               <div className="text-[11px] text-[#5c4632] mt-1">
-                Veredelungen, Obst &amp; Saisonware bringen besonders viele Jury-Punkte!
+                Veredelungen, ★ Gold (+28 Pkt) &amp; ✦ Riesen-Ernten (+55 Pkt) begeistern die Jury!
               </div>
             </div>
           </section>
@@ -190,9 +207,9 @@ export const VillageFairModal: React.FC<VillageFairModalProps> = ({
                   Optional: Ohne Schaustück zählt nur die Hof-Bewertung.
                 </p>
               </div>
-              {activeShowcaseId && (
+              {activeShowcase && (
                 <button
-                  onClick={() => setSelectedShowcaseId('')}
+                  onClick={() => setSelectedShowcase(null)}
                   className="px-2.5 py-1 rounded-lg bg-[#efe6d5] hover:bg-[#e2d4bc] text-xs font-semibold"
                 >
                   Kein Schaustück wählen
@@ -206,15 +223,20 @@ export const VillageFairModal: React.FC<VillageFairModalProps> = ({
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-44 overflow-y-auto pr-1">
-                {inventoryItems.map(({ item, qty }) => {
-                  const selected = activeShowcaseId === item.id;
+                {inventoryItems.map(({ item, qty, quality }) => {
+                  const selected =
+                    activeShowcase?.itemId === item.id && activeShowcase?.quality === quality;
                   return (
                     <button
-                      key={item.id}
-                      onClick={() => setSelectedShowcaseId(item.id)}
+                      key={`${item.id}_${quality}`}
+                      onClick={() => setSelectedShowcase({ itemId: item.id, quality })}
                       className={`p-2.5 rounded-xl border text-left transition-colors flex items-center gap-2 ${
                         selected
                           ? 'bg-amber-50 border-amber-600 shadow-xs'
+                          : quality === 'giant'
+                          ? 'bg-orange-50/40 border-orange-300 hover:bg-orange-100/50'
+                          : quality === 'gold'
+                          ? 'bg-amber-50/40 border-amber-300 hover:bg-amber-100/50'
                           : 'bg-[#faf6ee] border-[#d6c7ae] hover:bg-[#efe6d5]'
                       }`}
                     >
@@ -223,9 +245,17 @@ export const VillageFairModal: React.FC<VillageFairModalProps> = ({
                         style={{ backgroundColor: item.pixelColor }}
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold truncate">{item.produceName}</div>
+                        <div className="text-xs font-bold truncate">
+                          {quality === 'giant' ? '✦ ' : quality === 'gold' ? '★ ' : ''}
+                          {item.produceName}
+                        </div>
                         <div className="text-[10px] font-mono-num text-[#6e4a2e]">
-                          ×{qty} · {item.sellPrice} M
+                          ×{qty}
+                          {quality === 'giant'
+                            ? ' · Riesen (+55 Pkt)'
+                            : quality === 'gold'
+                            ? ' · Gold (+28 Pkt)'
+                            : ` · ${item.sellPrice} M`}
                         </div>
                       </div>
                     </button>
@@ -261,7 +291,7 @@ export const VillageFairModal: React.FC<VillageFairModalProps> = ({
 
             <button
               disabled={!canJudgeNow}
-              onClick={() => onSubmitFair(activeShowcaseId || undefined)}
+              onClick={() => onSubmitFair(activeShowcase?.itemId, activeShowcase?.quality)}
               className={`px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition-colors ${
                 canJudgeNow
                   ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm'

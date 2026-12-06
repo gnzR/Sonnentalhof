@@ -16,6 +16,7 @@ const MailboxModal = lazy(() => import('./components/MailboxModal').then((m) => 
 const MarketModal = lazy(() => import('./components/MarketModal').then((m) => ({ default: m.MarketModal })));
 const MerchantModal = lazy(() => import('./components/MerchantModal').then((m) => ({ default: m.MerchantModal })));
 const MineModal = lazy(() => import('./components/MineModal').then((m) => ({ default: m.MineModal })));
+const MuseumModal = lazy(() => import('./components/MuseumModal').then((m) => ({ default: m.MuseumModal })));
 const NeighborsModal = lazy(() => import('./components/NeighborsModal').then((m) => ({ default: m.NeighborsModal })));
 const OptionsModal = lazy(() => import('./components/OptionsModal').then((m) => ({ default: m.OptionsModal })));
 const PetModal = lazy(() => import('./components/PetModal').then((m) => ({ default: m.PetModal })));
@@ -25,6 +26,9 @@ const SeasonalEventModal = lazy(() =>
 );
 const ThemeParkModal = lazy(() =>
   import('./components/ThemeParkModal').then((m) => ({ default: m.ThemeParkModal }))
+);
+const TrainStationModal = lazy(() =>
+  import('./components/TrainStationModal').then((m) => ({ default: m.TrainStationModal }))
 );
 const TutorialWidget = lazy(() => import('./components/TutorialWidget').then((m) => ({ default: m.TutorialWidget })));
 const VillageBoardModal = lazy(() =>
@@ -73,8 +77,11 @@ import {
   TUTORIAL_STEPS,
   WATERING_CAN_TIERS,
   WEATHER_META,
+  WORKER_PROMOTION_UNLOCK_LEVEL,
   WORKER_ROLES,
   WORKERS_UNLOCK_LEVEL,
+  getWorkerActionCooldownMs,
+  getWorkerDailyWage,
   WORLD_MARGIN,
   WORLD_SIZE,
 } from './data/catalog';
@@ -93,6 +100,7 @@ import {
   VILLAGE_HOUSES,
 } from './data/village';
 import { THEME_PARK_ATTRACTION_BY_ID, THEME_PARK_BASE_COST, THEME_PARK_BOUNDS } from './data/themePark';
+import { MUSEUM_BOUNDS, TRAIN_STATION_BOUNDS } from './data/museumAndTrain';
 import { ROMANCE_CANDIDATES, ROMANCE_CANDIDATE_BY_ID, ROMANCE_DATES } from './data/romance';
 import {
   acceptRomanceSpark,
@@ -111,6 +119,8 @@ import {
   createInitialRomanceState,
   createInitialVillageBoardState,
   declineRomanceSpark,
+  dispatchTrainEarly,
+  donateMuseumExhibit,
   evaluateVillageFair,
   EXPANSION_COSTS,
   formatDurationMs,
@@ -121,8 +131,11 @@ import {
   getMarketCrashMult,
   getMaxMineStamina,
   getMilestoneProgress,
+  getMuseumBonuses,
   getNeighborRequestStepMeta,
   getPartnerBonuses,
+  getQualityPriceMult,
+  getQualityXpMult,
   getSeasonFairKey,
   getTileProtections,
   getWateringPatternOffsets,
@@ -131,15 +144,19 @@ import {
   isTileUnlockedForRing,
   loadGameState,
   loadSettings,
+  loadTrainCrate,
   marryRomancePartner,
   migrateGameState,
   purchaseThemePark,
   purchaseVillageBusiness,
   recordAlmanacDiscovery,
+  recordQualityDiscovery,
   repairThemePark,
   repairVillageBusiness,
+  rollHarvestQuality,
   saveGameState,
   saveSettings,
+  SHOP_EXPANDED_UNLOCK_LEVEL,
   triggerRomanceSparkForced,
   tryTriggerOrganicRomanceSpark,
 } from './engine/gameLogic';
@@ -153,6 +170,7 @@ import {
   FloatingText,
   GameSettings,
   GameState,
+  HarvestQuality,
   ModalType,
   MovingDecorationState,
   PetType,
@@ -530,6 +548,21 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
             true
           );
         }
+        if (events.trainArrived) {
+          audioEngine.playSfx('mail');
+          spawnFloat(
+            TRAIN_STATION_BOUNDS.doorX,
+            TRAIN_STATION_BOUNDS.doorY - 1.2,
+            `🚂 Güterzug #${events.trainArrived} eingelaufen!`,
+            '#fde047',
+            true
+          );
+          pushToast(
+            `Güterzug #${events.trainArrived} am Dorf-Bahnhof!`,
+            'Belade die 3 Frachtkisten am Südufer für Münzen, XP & Bahn-Schätze!',
+            'success'
+          );
+        }
         if (events.partnerMorningHelp) {
           const { partnerName, wateredCount, giftLabel } = events.partnerMorningHelp;
           spawnFloat(
@@ -628,6 +661,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       const pool = unlockedFish.length > 0 ? unlockedFish : [FISH_CATALOG[0]];
       const luckActive = (prev.mushroomEffect?.luckBuffRemainingMs ?? 0) > 0;
       const almanacBonuses = getAlmanacBonuses(prev.almanac);
+      const museumBonuses = getMuseumBonuses(prev.museum);
 
       // Higher fishing level, richer water, rainy weather, mushroom luck, Almanac bonus, and Profi-Bait increase chance of rarer fish
       const weatherQualityBonus =
@@ -653,7 +687,13 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
           ? ' (Regen-Fang!)'
           : '';
 
-      const catchMetrics = generateFishCatchMetrics(caught, prev.weather, prev.fishing.level, Boolean(cast.usedBait));
+      const catchMetrics = generateFishCatchMetrics(
+        caught,
+        prev.weather,
+        prev.fishing.level,
+        Boolean(cast.usedBait),
+        museumBonuses.fishSizeBonus
+      );
       const discRes = recordAlmanacDiscovery(prev.almanac, caught.id);
       const prevRec = discRes.almanac.fishRecords[caught.id];
       const isNewLengthRecord = !prevRec || catchMetrics.cm > prevRec.maxCm;
@@ -672,7 +712,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       };
 
       const nextInv = { ...prev.inventory, [caught.id]: (prev.inventory[caught.id] || 0) + fishQty };
-      const fishXpGain = Math.max(15, Math.round(caught.xpReward * 0.9)) * fishQty;
+      const fishXpGain = Math.max(15, Math.round(caught.xpReward * 0.9 * museumBonuses.fishingXpMult)) * fishQty;
 
       const fRes = addFishingXp(
         {
@@ -863,6 +903,23 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
             return false;
           }
         }
+      }
+      // Keep out of Dorf-Museum & Dorf-Bahnhof building footprints (allow approaching doors)
+      if (
+        nx >= MUSEUM_BOUNDS.x + 0.15 &&
+        nx <= MUSEUM_BOUNDS.x + MUSEUM_BOUNDS.width - 0.15 &&
+        ny >= MUSEUM_BOUNDS.y + 0.25 &&
+        ny <= MUSEUM_BOUNDS.y + MUSEUM_BOUNDS.height - 0.25
+      ) {
+        return false;
+      }
+      if (
+        nx >= TRAIN_STATION_BOUNDS.x + 0.15 &&
+        nx <= TRAIN_STATION_BOUNDS.x + TRAIN_STATION_BOUNDS.width - 0.15 &&
+        ny >= TRAIN_STATION_BOUNDS.y + 0.2 &&
+        ny <= TRAIN_STATION_BOUNDS.y + TRAIN_STATION_BOUNDS.height - 0.3
+      ) {
+        return false;
       }
       if (isFenceBlockedAt(tx, ty, currTx, currTy, isJumping)) return 'fence';
       return true;
@@ -1189,10 +1246,28 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
           if (!item) return prev;
           const t = cloneTiles();
 
+          const harvestedQuality: HarvestQuality = tile.entity.quality || 'normal';
           const luckActive = (prev.mushroomEffect?.luckBuffRemainingMs ?? 0) > 0;
           const harvestQty = luckActive && Math.random() < 0.2 ? 2 : 1;
-          const nextInv = { ...prev.inventory, [item.id]: (prev.inventory[item.id] || 0) + harvestQty };
-          const eventPts = Math.max(4, Math.round(item.xpReward * 0.35)) * harvestQty;
+          const nextInv =
+            harvestedQuality === 'normal'
+              ? { ...prev.inventory, [item.id]: (prev.inventory[item.id] || 0) + harvestQty }
+              : prev.inventory;
+          const prevQInv = prev.qualityInventory || { gold: {}, giant: {} };
+          const nextQualityInventory =
+            harvestedQuality === 'normal'
+              ? prevQInv
+              : {
+                  gold: { ...(prevQInv.gold || {}) },
+                  giant: { ...(prevQInv.giant || {}) },
+                  [harvestedQuality]: {
+                    ...(prevQInv[harvestedQuality] || {}),
+                    [item.id]: ((prevQInv[harvestedQuality] || {})[item.id] || 0) + harvestQty,
+                  },
+                };
+          const xpMult = getQualityXpMult(harvestedQuality);
+          const earnedXp = Math.round(item.xpReward * xpMult) * harvestQty;
+          const eventPts = Math.max(4, Math.round(item.xpReward * 0.35 * xpMult)) * harvestQty;
 
           if (tile.entity.category === 'animal') {
             t.entity = {
@@ -1211,6 +1286,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
               ...tile.entity,
               progressMs: Math.max(0, item.growthMs - regrowTime),
               ready: false,
+              quality: undefined,
               harvestCount: tile.entity.harvestCount + 1,
             };
             audioEngine.playSfx('harvest');
@@ -1223,23 +1299,47 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
             audioEngine.playSfx('harvest');
           }
 
-          spawnFloat(
-            x,
-            y,
-            harvestQty > 1
-              ? `+${harvestQty} ${item.produceName} (Pilz-Glück!)`
-              : `+1 ${item.produceName} (+${item.xpReward} XP)`,
-            harvestQty > 1 ? '#4ade80' : '#fef08a'
+          if (harvestedQuality === 'giant') {
+            audioEngine.playSfx('levelup');
+            spawnFloat(x, y, `✦ +${harvestQty} Riesen-${item.produceName} (+${earnedXp} XP!)`, '#fb923c', true);
+            pushToast(
+              `✦ Riesen-Ernte: ${item.produceName}!`,
+              '4× Verkaufswert & XP · Im Rucksack, Hofladen-Markt, Museum & Dorffest einsetzbar!',
+              'success'
+            );
+          } else if (harvestedQuality === 'gold') {
+            spawnFloat(x, y, `★ +${harvestQty} Gold-${item.produceName} (+${earnedXp} XP!)`, '#facc15', true);
+            pushToast(
+              `★ Gold-Ernte: ${item.produceName}!`,
+              '2,5× Verkaufswert & XP · Im Rucksack, Markt & Dorfmuseum einsetzbar!',
+              'success'
+            );
+          } else {
+            spawnFloat(
+              x,
+              y,
+              harvestQty > 1
+                ? `+${harvestQty} ${item.produceName} (Pilz-Glück!)`
+                : `+1 ${item.produceName} (+${earnedXp} XP)`,
+              harvestQty > 1 ? '#4ade80' : '#fef08a'
+            );
+          }
+          pushBurst(
+            WORLD_MARGIN + x,
+            WORLD_MARGIN + y,
+            'harvest',
+            harvestedQuality === 'giant' ? '#fb923c' : harvestedQuality === 'gold' ? '#facc15' : item.pixelColor
           );
-          pushBurst(WORLD_MARGIN + x, WORLD_MARGIN + y, 'harvest', item.pixelColor);
 
           const discRes = recordAlmanacDiscovery(prev.almanac, item.id);
+          const qDiscRes = recordQualityDiscovery(discRes.almanac, item.id, harvestedQuality);
           const xpResult = addXpAndCheckLevelUp(
             {
               ...prev,
               tiles: nextTiles,
               inventory: nextInv,
-              almanac: discRes.almanac,
+              qualityInventory: nextQualityInventory,
+              almanac: qDiscRes.almanac,
               eventState: {
                 ...prev.eventState,
                 points: prev.eventState.points + eventPts,
@@ -1247,13 +1347,16 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
               stats: {
                 ...prev.stats,
                 totalHarvested: prev.stats.totalHarvested + harvestQty,
+                totalGoldHarvested: (prev.stats.totalGoldHarvested || 0) + (harvestedQuality === 'gold' ? harvestQty : 0),
+                totalGiantHarvested:
+                  (prev.stats.totalGiantHarvested || 0) + (harvestedQuality === 'giant' ? harvestQty : 0),
                 harvestedByItem: {
                   ...(prev.stats.harvestedByItem || {}),
                   [item.id]: ((prev.stats.harvestedByItem || {})[item.id] || 0) + harvestQty,
                 },
               },
             },
-            item.xpReward * harvestQty
+            earnedXp
           );
 
           const petRes = addPetXp(xpResult.state, 6);
@@ -1300,6 +1403,20 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
               pushToast(
                 'Neuer Personal-Platz!',
                 `Ab Level ${xpResult.leveledUpTo} kannst du bis zu ${getMaxWorkersForLevel(xpResult.leveledUpTo)} Angestellte beschäftigen.`,
+                'success'
+              );
+            }
+            if (prev.level < WORKER_PROMOTION_UNLOCK_LEVEL && xpResult.leveledUpTo >= WORKER_PROMOTION_UNLOCK_LEVEL) {
+              pushToast(
+                'Personal-Beförderung freigeschaltet!',
+                'Ab Level 199 kannst du deine Helfer befördern (+20 % Arbeitstempo bei +20 % Tageslohn)!',
+                'success'
+              );
+            }
+            if (prev.level < SHOP_EXPANDED_UNLOCK_LEVEL && xpResult.leveledUpTo >= SHOP_EXPANDED_UNLOCK_LEVEL) {
+              pushToast(
+                'Hofladen erweitert: Bis zu 80 Besucher!',
+                'Ab Level 220 strömen täglich bis zu 80 Hofladen-Kunden aus dem ganzen Umland herbei!',
                 'success'
               );
             }
@@ -1644,29 +1761,59 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
     [pushToast, settings, spawnFloat, startMusicOnInteraction]
   );
 
-  // Market Handlers (including Farmhouse sell multiplier!)
-  const handleSellItem = (itemId: string, qty: number) => {
+  // Market Handlers (including Farmhouse, Museum & Quality multipliers!)
+  const handleSellItem = (itemId: string, qty: number, quality: HarvestQuality = 'normal') => {
     setGameState((prev) => {
-      const owned = prev.inventory[itemId] || 0;
+      const qInv = prev.qualityInventory || { gold: {}, giant: {} };
+      const owned =
+        quality === 'gold'
+          ? qInv.gold?.[itemId] || 0
+          : quality === 'giant'
+          ? qInv.giant?.[itemId] || 0
+          : prev.inventory[itemId] || 0;
       const count = Math.min(owned, qty);
       if (count <= 0) return prev;
-      const base = CATALOG_BY_ID[itemId]?.sellPrice || 0;
+      const item = CATALOG_BY_ID[itemId];
+      const base = item?.sellPrice || 0;
       const hotMult = prev.marketHotItems.includes(itemId) ? 1.3 : 1;
       const crashMult = getMarketCrashMult(prev, itemId);
       const houseBonuses = getHouseBonuses(prev.house);
       const almanacBonuses = getAlmanacBonuses(prev.almanac);
       const partnerBonuses = getPartnerBonuses(prev.romance);
+      const museumBonuses = getMuseumBonuses(prev.museum);
+      const artisanMult = item?.category === 'artisan' ? museumBonuses.artisanSellMult : 1;
       const earned =
         Math.round(
-          base * hotMult * crashMult * houseBonuses.sellMult * almanacBonuses.sellMult * partnerBonuses.sellMult
+          base *
+            getQualityPriceMult(quality) *
+            hotMult *
+            crashMult *
+            houseBonuses.sellMult *
+            almanacBonuses.sellMult *
+            partnerBonuses.sellMult *
+            museumBonuses.sellMult *
+            artisanMult
         ) * count;
       audioEngine.playSfx('coin');
+      const nextInventory = quality === 'normal' ? { ...prev.inventory, [itemId]: owned - count } : prev.inventory;
+      const nextQualityInventory =
+        quality === 'normal'
+          ? qInv
+          : {
+              gold: { ...(qInv.gold || {}) },
+              giant: { ...(qInv.giant || {}) },
+              [quality]: {
+                ...(qInv[quality] || {}),
+                [itemId]: Math.max(0, owned - count),
+              },
+            };
       return advanceQuestProgress(
         advanceQuestProgress(
           {
             ...prev,
             coins: prev.coins + earned,
-            inventory: { ...prev.inventory, [itemId]: owned - count },
+            inventory: nextInventory,
+            qualityInventory: nextQualityInventory,
             tutorial: { ...prev.tutorial, soldCount: prev.tutorial.soldCount + count },
             eventState: { ...prev.eventState, points: prev.eventState.points + count * 3 },
             stats: { ...prev.stats, totalSoldCoins: prev.stats.totalSoldCoins + earned },
@@ -1685,21 +1832,44 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       let total = 0;
       let totalQty = 0;
       const nextInv = { ...prev.inventory };
+      const nextQInv = {
+        gold: { ...(prev.qualityInventory?.gold || {}) },
+        giant: { ...(prev.qualityInventory?.giant || {}) },
+      };
       const houseBonuses = getHouseBonuses(prev.house);
       const almanacBonuses = getAlmanacBonuses(prev.almanac);
       const partnerBonuses = getPartnerBonuses(prev.romance);
-      Object.entries(prev.inventory).forEach(([id, qty]) => {
-        if (qty <= 0) return;
-        const base = CATALOG_BY_ID[id]?.sellPrice || 0;
-        const hotMult = prev.marketHotItems.includes(id) ? 1.3 : 1;
-        const crashMult = getMarketCrashMult(prev, id);
-        total +=
-          Math.round(
-            base * hotMult * crashMult * houseBonuses.sellMult * almanacBonuses.sellMult * partnerBonuses.sellMult
-          ) * qty;
-        totalQty += qty;
-        nextInv[id] = 0;
-      });
+      const museumBonuses = getMuseumBonuses(prev.museum);
+
+      const processBag = (bag: Record<string, number>, quality: HarvestQuality) => {
+        Object.entries(bag).forEach(([id, qty]) => {
+          if (qty <= 0) return;
+          const item = CATALOG_BY_ID[id];
+          const base = item?.sellPrice || 0;
+          const hotMult = prev.marketHotItems.includes(id) ? 1.3 : 1;
+          const crashMult = getMarketCrashMult(prev, id);
+          const artisanMult = item?.category === 'artisan' ? museumBonuses.artisanSellMult : 1;
+          total +=
+            Math.round(
+              base *
+                getQualityPriceMult(quality) *
+                hotMult *
+                crashMult *
+                houseBonuses.sellMult *
+                almanacBonuses.sellMult *
+                partnerBonuses.sellMult *
+                museumBonuses.sellMult *
+                artisanMult
+            ) * qty;
+          totalQty += qty;
+          bag[id] = 0;
+        });
+      };
+
+      processBag(nextInv, 'normal');
+      processBag(nextQInv.gold, 'gold');
+      processBag(nextQInv.giant, 'giant');
+
       if (total <= 0) return prev;
       audioEngine.playSfx('coin');
       pushToast('Ernte verkauft!', `+${total.toLocaleString('de-DE')} Münzen verdient.`, 'success');
@@ -1709,6 +1879,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
             ...prev,
             coins: prev.coins + total,
             inventory: nextInv,
+            qualityInventory: nextQInv,
             tutorial: { ...prev.tutorial, soldCount: prev.tutorial.soldCount + totalQty },
             eventState: { ...prev.eventState, points: prev.eventState.points + totalQty * 3 },
             stats: { ...prev.stats, totalSoldCoins: prev.stats.totalSoldCoins + total },
@@ -1989,6 +2160,52 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
         workers: (prev.workers || []).map((w) =>
           w.id === workerId
             ? { ...w, unpaidWage: 0, onStrike: false, lastActionText: 'Lohn beglichen – zurück an der Arbeit!' }
+            : w
+        ),
+      };
+    });
+  };
+
+  const handlePromoteWorker = (workerId: string) => {
+    setGameState((prev) => {
+      if (prev.level < WORKER_PROMOTION_UNLOCK_LEVEL) {
+        pushToast(
+          `Ab Hof-Level ${WORKER_PROMOTION_UNLOCK_LEVEL}`,
+          `Personal-Beförderungen sind ab Level ${WORKER_PROMOTION_UNLOCK_LEVEL} verfügbar (aktuell Level ${prev.level}).`,
+          'info'
+        );
+        return prev;
+      }
+      const target = (prev.workers || []).find((w) => w.id === workerId);
+      if (!target || target.promoted) return prev;
+      const roleMeta = WORKER_ROLES[target.role];
+      const nextWage = getWorkerDailyWage(target.role, true);
+      const nextCooldownMs = getWorkerActionCooldownMs(target.role, target.level, true);
+      audioEngine.playSfx('levelup');
+      spawnFloat(
+        WORLD_MARGIN + target.x,
+        WORLD_MARGIN + target.y - 0.5,
+        `★ ${target.name} befördert!`,
+        '#fde047',
+        true
+      );
+      pushToast(
+        `${target.name} zum ${roleMeta.promotedTitle} befördert!`,
+        `Arbeitet ab sofort 20 % schneller (alle ${(nextCooldownMs / 1000).toFixed(1)}s) · Neuer Tageslohn: ${nextWage} M (+20 %).`,
+        'success'
+      );
+      return {
+        ...prev,
+        workers: (prev.workers || []).map((w) =>
+          w.id === workerId
+            ? {
+                ...w,
+                promoted: true,
+                promotedAtDay: prev.day,
+                dailyWage: nextWage,
+                workCooldownMs: Math.min(w.workCooldownMs, nextCooldownMs),
+                lastActionText: `Befördert zum ${roleMeta.promotedTitle} (+20 % Tempo)!`,
+              }
             : w
         ),
       };
@@ -2446,6 +2663,8 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
     setGameState((prev) => {
       if ((prev.growthElixirCount || 0) <= 0) return prev;
       let boostedCount = 0;
+      const luckActive = (prev.mushroomEffect?.luckBuffRemainingMs ?? 0) > 0;
+      const museumQBonus = getMuseumBonuses(prev.museum).qualityChanceBonus;
       const nextTiles = prev.tiles.map((row) =>
         row.map((tile) => {
           const ent = tile.entity;
@@ -2462,12 +2681,18 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
           if (!item || item.growthMs <= 0) return tile;
           boostedCount += 1;
           const nextProg = Math.min(item.growthMs, ent.progressMs + Math.round(item.growthMs * 0.45));
+          const becameReady = nextProg >= item.growthMs;
+          const nextQuality =
+            becameReady && (ent.category === 'crop' || ent.category === 'mushroom' || ent.category === 'tree')
+              ? rollHarvestQuality(tile, museumQBonus, luckActive)
+              : ent.quality;
           return {
             ...tile,
             entity: {
               ...ent,
               progressMs: nextProg,
-              ready: nextProg >= item.growthMs,
+              ready: becameReady,
+              quality: nextQuality,
             },
           };
         })
@@ -2579,17 +2804,27 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
     });
   };
 
-  const handleSubmitVillageFair = (showcaseItemId?: string) => {
+  const handleSubmitVillageFair = (showcaseItemId?: string, showcaseQuality: HarvestQuality = 'normal') => {
     setGameState((prev) => {
       const dayInSeason = getDayInSeason(prev.day);
       const fairKey = getSeasonFairKey(prev.day, prev.season);
       if (dayInSeason !== DAYS_PER_SEASON) return prev;
       if ((prev.villageFair?.judgedSeasonKeys || []).includes(fairKey)) return prev;
 
-      const result = evaluateVillageFair(prev, showcaseItemId);
+      const result = evaluateVillageFair(prev, showcaseItemId, showcaseQuality);
       const nextInventory = { ...prev.inventory };
-      if (result.submittedItemId && (nextInventory[result.submittedItemId] || 0) > 0) {
-        nextInventory[result.submittedItemId] -= 1;
+      const nextQualityInventory = {
+        gold: { ...(prev.qualityInventory?.gold || {}) },
+        giant: { ...(prev.qualityInventory?.giant || {}) },
+      };
+      if (result.submittedItemId) {
+        if (result.submittedQuality === 'gold' && (nextQualityInventory.gold[result.submittedItemId] || 0) > 0) {
+          nextQualityInventory.gold[result.submittedItemId] -= 1;
+        } else if (result.submittedQuality === 'giant' && (nextQualityInventory.giant[result.submittedItemId] || 0) > 0) {
+          nextQualityInventory.giant[result.submittedItemId] -= 1;
+        } else if ((nextInventory[result.submittedItemId] || 0) > 0) {
+          nextInventory[result.submittedItemId] -= 1;
+        }
       }
       const nextSeeds = { ...prev.seeds };
       if (result.unlockedDecorId) {
@@ -2611,6 +2846,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
           ...prev,
           coins: prev.coins + result.rewardCoins,
           inventory: nextInventory,
+          qualityInventory: nextQualityInventory,
           seeds: nextSeeds,
           villageFair: nextFair,
           eventState: {
@@ -2647,6 +2883,97 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
         );
       }
       return sparkRes.state;
+    });
+  };
+
+  // Dorf-Museum & Güterzug Handlers
+  const handleDonateMuseumExhibit = (exhibitId: string, chosenItemId?: string) => {
+    setGameState((prev) => {
+      const res = donateMuseumExhibit(prev, exhibitId, chosenItemId);
+      if (!res.ok) {
+        pushToast('Spende nicht möglich', res.error || 'Voraussetzung fehlt.', 'warning');
+        return prev;
+      }
+      audioEngine.playSfx(res.wingCompletedTitle || res.allCompleted ? 'levelup' : 'harvest');
+      spawnFloat(
+        MUSEUM_BOUNDS.doorX,
+        MUSEUM_BOUNDS.doorY + 0.4,
+        `🏛️ +${res.spec?.rewardCoins || 0} M`,
+        '#fde047',
+        true
+      );
+      pushToast(
+        `Im Museum ausgestellt: ${res.usedItemLabel || res.spec?.title}`,
+        `+${res.spec?.rewardCoins || 0} M · +${res.spec?.rewardXp || 0} XP · +2 Hofladen-Ruf`,
+        'success'
+      );
+      if (res.wingCompletedTitle) {
+        pushToast(
+          `Museums-Flügel komplett: ${res.wingCompletedTitle}!`,
+          'Ein dauerhafter Flügel-Bonus wurde für deinen ganzen Hof aktiviert!',
+          'success'
+        );
+      }
+      if (res.allCompleted) {
+        pushToast(
+          'Alle 18 Ausstellungsstücke komplett!',
+          'Belohnung: +1× Sonnen-Weltkugel liegt jetzt im Bau-Menü [I] bereit!',
+          'success'
+        );
+      }
+      return res.state;
+    });
+  };
+
+  const handleLoadTrainCrate = (crateId: string) => {
+    setGameState((prev) => {
+      const res = loadTrainCrate(prev, crateId);
+      if (!res.ok) {
+        pushToast('Verladung nicht möglich', res.error || 'Nicht genügend Ware.', 'warning');
+        return prev;
+      }
+      audioEngine.playSfx(res.allLoadedBonus ? 'levelup' : 'coin');
+      const crateItem = res.crate ? CATALOG_BY_ID[res.crate.itemId] : undefined;
+      spawnFloat(
+        TRAIN_STATION_BOUNDS.doorX,
+        TRAIN_STATION_BOUNDS.doorY - 0.8,
+        `📦 +${res.crate?.rewardCoins || 0} M`,
+        '#fde047',
+        true
+      );
+      pushToast(
+        `Frachtkiste verladen (${crateItem?.produceName || res.crate?.itemId})`,
+        `+${res.crate?.rewardCoins || 0} M · +${res.crate?.rewardXp || 0} XP`,
+        'success'
+      );
+      if (res.allLoadedBonus) {
+        const decorName = res.bonusDecorId ? CATALOG_BY_ID[res.bonusDecorId]?.name : '';
+        pushToast(
+          '🚂 Alle 3 Kisten verladen — Export-Bonus!',
+          `+${res.bonusCoins || 0} M · +${res.bonusXp || 0} XP · +2 Dünger · +1 Elixier · +3 Profi-Köder${
+            decorName ? ` · +1× ${decorName}` : ''
+          }`,
+          'success'
+        );
+      }
+      return res.state;
+    });
+  };
+
+  const handleDispatchTrainEarly = () => {
+    setGameState((prev) => {
+      const res = dispatchTrainEarly(prev);
+      if (!res.ok) {
+        pushToast('Nicht möglich', res.error || 'Kein Zug am Bahnsteig.', 'info');
+        return prev;
+      }
+      audioEngine.playSfx('click');
+      pushToast(
+        '🚂 Güterzug abgefertigt!',
+        'Der Zug rollt ins Tal. In 3 Min. trifft der nächste Zug ein.',
+        'info'
+      );
+      return res.state;
     });
   };
 
@@ -3468,7 +3795,11 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
 
       if (recipe.kind === 'pickaxe' && recipe.targetPickaxeTier) {
         nextPickaxeTier = recipe.targetPickaxeTier;
-        nextMaxStamina = getMaxMineStamina(prev.level, nextPickaxeTier);
+        nextMaxStamina = getMaxMineStamina(
+          prev.level,
+          nextPickaxeTier,
+          getMuseumBonuses(prev.museum).mineMaxStaminaBonus
+        );
         nextStamina = nextMaxStamina;
       } else if (recipe.outputItemId) {
         nextSeeds[recipe.outputItemId] = (nextSeeds[recipe.outputItemId] || 0) + (recipe.outputQty || 1);
@@ -3518,7 +3849,8 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
     const owned = bag[resourceId] || 0;
     const sellQty = Math.min(owned, qty);
     if (sellQty <= 0) return;
-    const earned = sellQty * resMeta.sellPrice;
+    const snapMuseumMult = getMuseumBonuses(snap.museum).mineValueMult;
+    const earned = Math.round(sellQty * resMeta.sellPrice * snapMuseumMult);
 
     audioEngine.playSfx('coin');
     setGameState((prev) => {
@@ -3528,7 +3860,8 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       const curOwned = curBag[resourceId] || 0;
       const actual = Math.min(curOwned, qty);
       if (actual <= 0) return prev;
-      const coinsEarned = actual * resMeta.sellPrice;
+      const museumMult = getMuseumBonuses(prev.museum).mineValueMult;
+      const coinsEarned = Math.round(actual * resMeta.sellPrice * museumMult);
       curBag[resourceId] = curOwned - actual;
       if (curBag[resourceId] <= 0) delete curBag[resourceId];
 
@@ -3556,25 +3889,29 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
   const handleMineSellAllResources = () => {
     const snap = gameStateRef.current;
     const snapMine = snap.mine || createInitialMineState(snap.day, snap.level);
-    let total = 0;
+    const snapMuseumMult = getMuseumBonuses(snap.museum).mineValueMult;
+    let baseTotal = 0;
     Object.entries(snapMine.ores).forEach(([id, q]) => {
-      total += (MINE_RESOURCE_BY_ID[id]?.sellPrice || 0) * q;
+      baseTotal += (MINE_RESOURCE_BY_ID[id]?.sellPrice || 0) * q;
     });
     Object.entries(snapMine.relics).forEach(([id, q]) => {
-      total += (MINE_RESOURCE_BY_ID[id]?.sellPrice || 0) * q;
+      baseTotal += (MINE_RESOURCE_BY_ID[id]?.sellPrice || 0) * q;
     });
+    const total = Math.round(baseTotal * snapMuseumMult);
     if (total <= 0) return;
 
     audioEngine.playSfx('coin');
     setGameState((prev) => {
       const mine = prev.mine || createInitialMineState(prev.day, prev.level);
-      let gain = 0;
+      const museumMult = getMuseumBonuses(prev.museum).mineValueMult;
+      let baseGain = 0;
       Object.entries(mine.ores).forEach(([id, q]) => {
-        gain += (MINE_RESOURCE_BY_ID[id]?.sellPrice || 0) * q;
+        baseGain += (MINE_RESOURCE_BY_ID[id]?.sellPrice || 0) * q;
       });
       Object.entries(mine.relics).forEach(([id, q]) => {
-        gain += (MINE_RESOURCE_BY_ID[id]?.sellPrice || 0) * q;
+        baseGain += (MINE_RESOURCE_BY_ID[id]?.sellPrice || 0) * q;
       });
+      const gain = Math.round(baseGain * museumMult);
       if (gain <= 0) return prev;
       return advanceQuestProgress(
         {
@@ -3706,6 +4043,14 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
         onMineClick={() => {
           audioEngine.playSfx('click');
           setActiveModal('mine');
+        }}
+        onMuseumClick={() => {
+          audioEngine.playSfx('click');
+          setActiveModal('museum');
+        }}
+        onTrainStationClick={() => {
+          audioEngine.playSfx('click');
+          setActiveModal('train_station');
         }}
         onFlyAgaricInteract={handleFlyAgaricInteract}
       />
@@ -4204,12 +4549,14 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       {activeModal === 'workers' && (
         <WorkersModal
           gameState={gameState}
+          lang={settings.language ?? 'de'}
           onClose={() => setActiveModal('none')}
           onHireWorker={handleHireWorker}
           onFireWorker={handleFireWorker}
           onToggleWorkerTask={handleToggleWorkerTask}
           onRenameWorker={handleRenameWorker}
           onPayWorkerArrears={handlePayWorkerArrears}
+          onPromoteWorker={handlePromoteWorker}
         />
       )}
 
@@ -4296,6 +4643,25 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
           gameState={gameState}
           onClose={() => setActiveModal('none')}
           onSubmitFair={handleSubmitVillageFair}
+        />
+      )}
+
+      {activeModal === 'museum' && (
+        <MuseumModal
+          gameState={gameState}
+          lang={settings.language ?? 'de'}
+          onClose={() => setActiveModal('none')}
+          onDonateExhibit={handleDonateMuseumExhibit}
+        />
+      )}
+
+      {activeModal === 'train_station' && (
+        <TrainStationModal
+          gameState={gameState}
+          lang={settings.language ?? 'de'}
+          onClose={() => setActiveModal('none')}
+          onLoadCrate={handleLoadTrainCrate}
+          onDispatchEarly={handleDispatchTrainEarly}
         />
       )}
 

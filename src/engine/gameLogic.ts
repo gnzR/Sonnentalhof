@@ -13,6 +13,8 @@ import {
   FLY_AGARIC_BUFF_MS,
   FLY_AGARIC_SPAWN_CHANCE_PER_SEC,
   generateQuestsForLevel,
+  getWorkerActionCooldownMs,
+  getWorkerDailyWage,
   GRID_SIZE,
   IDLE_TILLED_REVERT_MS,
   INITIAL_NEIGHBORS,
@@ -63,6 +65,15 @@ import {
   RomanceCandidateSpec,
 } from '../data/romance';
 import {
+  MUSEUM_EXHIBITS,
+  MUSEUM_WINGS,
+  MuseumExhibitSpec,
+  MuseumWingId,
+  TRAIN_COOLDOWN_MS,
+  TRAIN_STAY_DURATION_MS,
+  TRAIN_UNLOCK_LEVEL,
+} from '../data/museumAndTrain';
+import {
   AlmanacState,
   CatalogItem,
   CraftingJob,
@@ -78,6 +89,7 @@ import {
   FishDensity,
   FishingRegionId,
   GameState,
+  HarvestQuality,
   HouseState,
   MailboxSnapshot,
   MailboxState,
@@ -86,6 +98,7 @@ import {
   MerchantOffer,
   MerchantTrade,
   MineState,
+  MuseumState,
   NeighborNPC,
   NewspaperIssue,
   PayrollReport,
@@ -103,6 +116,8 @@ import {
   ThemeParkAttractionId,
   ThemeParkState,
   TileData,
+  TrainCrateOrder,
+  TrainStationState,
   VillageBoardOrder,
   VillageBoardState,
   VillageBusinessId,
@@ -148,6 +163,7 @@ function isOrderEligibleCatalogItem(item: CatalogItem, season: Season): boolean 
     !item.isFairExclusive &&
     !item.isGiftExclusive &&
     !item.isMineExclusive &&
+    !item.isSpecialExclusive &&
     (!item.isEventExclusive || item.seasons.includes(season))
   );
 }
@@ -250,8 +266,12 @@ export function createInitialVillageBoardState(
   };
 }
 
-export function getMaxMineStamina(level: number, pickaxeTier: 1 | 2 | 3 | 4 = 1): number {
-  return Math.min(34, 18 + Math.floor(level / 8) + (pickaxeTier === 4 ? 4 : pickaxeTier >= 2 ? 2 : 0));
+export function getMaxMineStamina(
+  level: number,
+  pickaxeTier: 1 | 2 | 3 | 4 = 1,
+  museumBonus = 0
+): number {
+  return Math.min(34, 18 + Math.floor(level / 8) + (pickaxeTier === 4 ? 4 : pickaxeTier >= 2 ? 2 : 0)) + museumBonus;
 }
 
 export function createInitialMineState(day = 1, level = 1): MineState {
@@ -366,11 +386,57 @@ export function getAlmanacBonuses(almanac?: AlmanacState) {
   };
 }
 
+export function getQualityPriceMult(quality?: HarvestQuality): number {
+  if (quality === 'giant') return 4;
+  if (quality === 'gold') return 2.5;
+  return 1;
+}
+
+export function getQualityXpMult(quality?: HarvestQuality): number {
+  if (quality === 'giant') return 4;
+  if (quality === 'gold') return 2.5;
+  return 1;
+}
+
+export function rollHarvestQuality(
+  tile: TileData,
+  museumQualityBonus = 0,
+  luckActive = false
+): HarvestQuality {
+  const ent = tile.entity;
+  if (!ent || (ent.category !== 'crop' && ent.category !== 'mushroom' && ent.category !== 'tree')) {
+    return 'normal';
+  }
+  const giantChance =
+    (tile.enriched ? 0.045 : 0.01) +
+    (tile.watered ? 0.01 : 0) +
+    (luckActive ? 0.025 : 0) +
+    museumQualityBonus * 0.5;
+  const goldChance =
+    (tile.enriched ? 0.14 : 0.04) +
+    (tile.watered ? 0.04 : 0) +
+    (luckActive ? 0.06 : 0) +
+    museumQualityBonus;
+  const roll = Math.random();
+  if (roll < giantChance) return 'giant';
+  if (roll < giantChance + goldChance) return 'gold';
+  return 'normal';
+}
+
 export function recordAlmanacDiscovery(
   almanac: AlmanacState | undefined,
   itemId: string
 ): { almanac: AlmanacState; isNew: boolean } {
-  const base: AlmanacState = almanac || { discoveredIds: [], fishRecords: {} };
+  const base: AlmanacState = almanac
+    ? {
+        discoveredIds: Array.isArray(almanac.discoveredIds) ? almanac.discoveredIds : [],
+        fishRecords: almanac.fishRecords || {},
+        qualityDiscovered: {
+          gold: Array.isArray(almanac.qualityDiscovered?.gold) ? almanac.qualityDiscovered.gold : [],
+          giant: Array.isArray(almanac.qualityDiscovered?.giant) ? almanac.qualityDiscovered.giant : [],
+        },
+      }
+    : { discoveredIds: [], fishRecords: {}, qualityDiscovered: { gold: [], giant: [] } };
   const item = CATALOG_BY_ID[itemId];
   if (!item || !(ALMANAC_TRACKABLE_CATEGORIES as readonly string[]).includes(item.category)) {
     return { almanac: base, isNew: false };
@@ -387,19 +453,460 @@ export function recordAlmanacDiscovery(
   };
 }
 
+export function recordQualityDiscovery(
+  almanac: AlmanacState | undefined,
+  itemId: string,
+  quality?: HarvestQuality
+): { almanac: AlmanacState; isNewQuality: boolean } {
+  const base: AlmanacState = almanac
+    ? {
+        discoveredIds: Array.isArray(almanac.discoveredIds) ? almanac.discoveredIds : [],
+        fishRecords: almanac.fishRecords || {},
+        qualityDiscovered: {
+          gold: Array.isArray(almanac.qualityDiscovered?.gold) ? [...almanac.qualityDiscovered.gold] : [],
+          giant: Array.isArray(almanac.qualityDiscovered?.giant) ? [...almanac.qualityDiscovered.giant] : [],
+        },
+      }
+    : { discoveredIds: [], fishRecords: {}, qualityDiscovered: { gold: [], giant: [] } };
+  if (quality !== 'gold' && quality !== 'giant') {
+    return { almanac: base, isNewQuality: false };
+  }
+  const qMap = base.qualityDiscovered || { gold: [], giant: [] };
+  if (qMap[quality].includes(itemId)) {
+    return { almanac: base, isNewQuality: false };
+  }
+  return {
+    almanac: {
+      ...base,
+      qualityDiscovered: {
+        ...qMap,
+        [quality]: [...qMap[quality], itemId],
+      },
+    },
+    isNewQuality: true,
+  };
+}
+
+export function getMuseumBonuses(museum?: MuseumState) {
+  const donatedIds = Array.isArray(museum?.donatedIds) ? museum.donatedIds : [];
+  const donatedSet = new Set(donatedIds);
+  const completedWings: MuseumWingId[] = [];
+
+  for (const wing of MUSEUM_WINGS) {
+    const wingExhibits = MUSEUM_EXHIBITS.filter((e) => e.wingId === wing.id);
+    if (wingExhibits.length > 0 && wingExhibits.every((e) => donatedSet.has(e.id))) {
+      completedWings.push(wing.id);
+    }
+  }
+
+  const hasRelicsWing = completedWings.includes('wing_relics');
+  const hasFishWing = completedWings.includes('wing_fish');
+  const hasQualityWing = completedWings.includes('wing_quality');
+  const hasArtisanWing = completedWings.includes('wing_artisan');
+
+  const donatedCount = donatedSet.size;
+  const totalCount = MUSEUM_EXHIBITS.length;
+
+  return {
+    donatedCount,
+    totalCount,
+    completedWings,
+    sellMult: 1 + donatedCount * 0.01,
+    artisanSellMult: hasArtisanWing ? 1.1 : 1.0,
+    mineValueMult: hasRelicsWing ? 1.15 : 1.0,
+    mineMaxStaminaBonus: hasRelicsWing ? 15 : 0,
+    fishSizeBonus: hasFishWing ? 0.12 : 0,
+    fishingXpMult: hasFishWing ? 1.15 : 1.0,
+    qualityChanceBonus: hasQualityWing ? 0.06 : 0,
+    extraShopVisitors: Math.floor(donatedCount / 2) + (hasArtisanWing ? 4 : 0),
+  };
+}
+
+export function createInitialMuseumState(): MuseumState {
+  return {
+    donatedIds: [],
+    exhibits: {},
+    allWingsRewarded: false,
+  };
+}
+
+export function findEligibleQualityDonation(
+  state: GameState,
+  spec: MuseumExhibitSpec
+): string | null {
+  if (spec.requirement.kind !== 'quality') return null;
+  const req = spec.requirement;
+  const bag = state.qualityInventory?.[req.quality] || {};
+  const matches = Object.entries(bag)
+    .filter(([id, qty]) => {
+      if (qty <= 0) return false;
+      const item = CATALOG_BY_ID[id];
+      if (!item) return false;
+      return !req.category || item.category === req.category;
+    })
+    .sort((a, b) => (CATALOG_BY_ID[a[0]]?.sellPrice || 0) - (CATALOG_BY_ID[b[0]]?.sellPrice || 0));
+  return matches.length > 0 ? matches[0][0] : null;
+}
+
+export function canDonateMuseumExhibit(state: GameState, spec: MuseumExhibitSpec): boolean {
+  const museum = state.museum || createInitialMuseumState();
+  if (museum.donatedIds.includes(spec.id)) return false;
+  if (spec.requirement.kind === 'relic') {
+    return (state.mine?.relics?.[spec.requirement.resourceId] || 0) > 0;
+  }
+  if (spec.requirement.kind === 'item') {
+    return (state.inventory[spec.requirement.itemId] || 0) > 0;
+  }
+  return findEligibleQualityDonation(state, spec) !== null;
+}
+
+export function donateMuseumExhibit(
+  state: GameState,
+  exhibitId: string,
+  chosenItemId?: string
+): {
+  ok: boolean;
+  state: GameState;
+  spec?: MuseumExhibitSpec;
+  usedItemLabel?: string;
+  wingCompletedTitle?: string;
+  allCompleted?: boolean;
+  error?: string;
+} {
+  const spec = MUSEUM_EXHIBITS.find((e) => e.id === exhibitId);
+  if (!spec) return { ok: false, state, error: 'Exponat nicht gefunden.' };
+
+  const museum = state.museum
+    ? {
+        donatedIds: [...(state.museum.donatedIds || [])],
+        exhibits: { ...(state.museum.exhibits || {}) },
+        allWingsRewarded: Boolean(state.museum.allWingsRewarded),
+      }
+    : createInitialMuseumState();
+
+  if (museum.donatedIds.includes(spec.id)) {
+    return { ok: false, state, error: 'Dieses Exponat steht bereits im Dorf-Museum!' };
+  }
+
+  let nextInventory = state.inventory;
+  let nextQualityInventory = state.qualityInventory
+    ? {
+        gold: { ...(state.qualityInventory.gold || {}) },
+        giant: { ...(state.qualityInventory.giant || {}) },
+      }
+    : { gold: {}, giant: {} };
+  let nextMine = state.mine;
+  let nextSeeds = { ...state.seeds };
+  let donatedItemId = '';
+  let usedItemLabel = spec.title;
+
+  if (spec.requirement.kind === 'relic') {
+    const resId = spec.requirement.resourceId;
+    const mine = state.mine || createInitialMineState(state.day, state.level);
+    const owned = mine.relics?.[resId] || 0;
+    if (owned < 1) {
+      return { ok: false, state, error: `Du hast kein „${spec.title}“ in deinem Minen-Beutel.` };
+    }
+    const nextRelics = { ...mine.relics, [resId]: owned - 1 };
+    if (nextRelics[resId] <= 0) delete nextRelics[resId];
+    nextMine = { ...mine, relics: nextRelics };
+    donatedItemId = resId;
+    usedItemLabel = spec.title;
+  } else if (spec.requirement.kind === 'item') {
+    const itemId = spec.requirement.itemId;
+    const owned = state.inventory[itemId] || 0;
+    if (owned < 1) {
+      return { ok: false, state, error: `Du benötigst 1× ${spec.title} im Inventar.` };
+    }
+    nextInventory = { ...state.inventory, [itemId]: owned - 1 };
+    if (nextInventory[itemId] <= 0) delete nextInventory[itemId];
+    donatedItemId = itemId;
+    usedItemLabel = CATALOG_BY_ID[itemId]?.produceName || spec.title;
+  } else {
+    const req = spec.requirement;
+    const bag = nextQualityInventory[req.quality];
+    let pickedId = chosenItemId;
+    if (
+      !pickedId ||
+      (bag[pickedId] || 0) < 1 ||
+      (req.category && CATALOG_BY_ID[pickedId]?.category !== req.category)
+    ) {
+      pickedId = findEligibleQualityDonation(state, spec) || undefined;
+    }
+    if (!pickedId || (bag[pickedId] || 0) < 1) {
+      return {
+        ok: false,
+        state,
+        error: `Du benötigst eine passende ${req.quality === 'giant' ? 'Riesen-' : 'Gold-'}Ernte im Rucksack.`,
+      };
+    }
+    bag[pickedId] = (bag[pickedId] || 0) - 1;
+    if (bag[pickedId] <= 0) delete bag[pickedId];
+    donatedItemId = pickedId;
+    const itemMeta = CATALOG_BY_ID[pickedId];
+    const qPrefix = req.quality === 'giant' ? '✦ Riesen-' : '★ Gold-';
+    usedItemLabel = `${qPrefix}${itemMeta?.produceName || pickedId}`;
+  }
+
+  museum.donatedIds.push(spec.id);
+  museum.exhibits[spec.id] = {
+    exhibitId: spec.id,
+    donatedDay: state.day,
+    donatedItemId,
+  };
+
+  const prevWings = new Set(getMuseumBonuses(state.museum).completedWings);
+  const nextBonuses = getMuseumBonuses(museum);
+  const newlyCompletedWingId = nextBonuses.completedWings.find((w) => !prevWings.has(w));
+  const wingCompletedTitle = newlyCompletedWingId
+    ? MUSEUM_WINGS.find((w) => w.id === newlyCompletedWingId)?.title
+    : undefined;
+
+  let allCompleted = false;
+  if (nextBonuses.donatedCount >= nextBonuses.totalCount && !museum.allWingsRewarded) {
+    museum.allWingsRewarded = true;
+    allCompleted = true;
+    nextSeeds['museum_sun_globe'] = (nextSeeds['museum_sun_globe'] || 0) + 1;
+  }
+
+  const nextStateBase: GameState = {
+    ...state,
+    coins: state.coins + spec.rewardCoins,
+    inventory: nextInventory,
+    qualityInventory: nextQualityInventory,
+    seeds: nextSeeds,
+    mine: nextMine,
+    museum,
+    farmShop: {
+      ...state.farmShop,
+      reputation: Math.min(100, (state.farmShop?.reputation ?? 10) + 2),
+    },
+  };
+
+  const xpRes = addXpAndCheckLevelUp(nextStateBase, spec.rewardXp);
+  const quested = advanceQuestProgress(xpRes.state, 'museum_donate', 1);
+
+  return {
+    ok: true,
+    state: quested,
+    spec,
+    usedItemLabel,
+    wingCompletedTitle,
+    allCompleted,
+  };
+}
+
+export function generateTrainShipment(
+  level: number,
+  season: Season,
+  trainNumber: number
+): TrainCrateOrder[] {
+  const candidates = CATALOG.filter(
+    (item) =>
+      (item.category === 'crop' ||
+        item.category === 'mushroom' ||
+        item.category === 'tree' ||
+        item.category === 'animal' ||
+        (item.category === 'artisan' && level >= 5) ||
+        (item.category === 'fish' && level >= FISHING_UNLOCK_LEVEL)) &&
+      isOrderEligibleCatalogItem(item, season) &&
+      item.unlockLevel <= Math.max(3, level) &&
+      item.sellPrice > 0 &&
+      (item.seasons.includes(season) ||
+        item.category === 'animal' ||
+        item.category === 'artisan' ||
+        item.category === 'fish')
+  );
+  const fallback = CATALOG.filter((i) => i.category === 'crop' && i.unlockLevel <= 3);
+  const pool = candidates.length >= 3 ? candidates : fallback;
+  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  const picked: CatalogItem[] = [];
+  for (const item of shuffled) {
+    if (!picked.some((p) => p.id === item.id)) {
+      picked.push(item);
+      if (picked.length === 3) break;
+    }
+  }
+  while (picked.length < 3 && fallback.length > 0) {
+    picked.push(fallback[picked.length % fallback.length]);
+  }
+
+  return picked.map((item, idx) => {
+    const isHighValue =
+      item.category === 'artisan' ||
+      item.category === 'tree' ||
+      item.category === 'fish' ||
+      item.sellPrice >= 180;
+    const qty = isHighValue
+      ? Math.min(4, 1 + Math.floor(level / 22) + (idx === 2 ? 1 : 0))
+      : Math.min(7, 2 + Math.floor(level / 14) + idx);
+    const rewardCoins = Math.round(item.sellPrice * qty * 1.65) + 45 + level * 4;
+    const rewardXp = Math.round(item.xpReward * qty * 1.45) + 38 + level * 2;
+    return {
+      id: `crate_${trainNumber}_${idx}`,
+      itemId: item.id,
+      qty,
+      rewardCoins,
+      rewardXp,
+      loaded: false,
+    };
+  });
+}
+
+export function createInitialTrainStationState(): TrainStationState {
+  return {
+    active: false,
+    remainingMs: 0,
+    cooldownMs: 35_000,
+    trainNumber: 0,
+    crates: [],
+    bonusClaimed: false,
+    totalTrainsCompleted: 0,
+    totalCratesShipped: 0,
+  };
+}
+
+export function loadTrainCrate(
+  state: GameState,
+  crateId: string
+): {
+  ok: boolean;
+  state: GameState;
+  crate?: TrainCrateOrder;
+  allLoadedBonus?: boolean;
+  bonusCoins?: number;
+  bonusXp?: number;
+  bonusDecorId?: string;
+  error?: string;
+} {
+  if (state.level < TRAIN_UNLOCK_LEVEL) {
+    return { ok: false, state, error: `Der Dorf-Bahnhof öffnet ab Hof-Level ${TRAIN_UNLOCK_LEVEL}.` };
+  }
+  const train = state.trainStation || createInitialTrainStationState();
+  if (!train.active) {
+    return { ok: false, state, error: 'Aktuell steht kein Güterzug am Bahnsteig.' };
+  }
+  const crate = train.crates.find((c) => c.id === crateId);
+  if (!crate) return { ok: false, state, error: 'Frachtkiste nicht gefunden.' };
+  if (crate.loaded) return { ok: false, state, error: 'Diese Kiste ist bereits verladen.' };
+
+  const owned = state.inventory[crate.itemId] || 0;
+  if (owned < crate.qty) {
+    const itemName = CATALOG_BY_ID[crate.itemId]?.produceName || crate.itemId;
+    return { ok: false, state, error: `Zu wenig ${itemName} (${owned}/${crate.qty}).` };
+  }
+
+  const nextInventory = { ...state.inventory, [crate.itemId]: owned - crate.qty };
+  if (nextInventory[crate.itemId] <= 0) delete nextInventory[crate.itemId];
+
+  const nextCrates = train.crates.map((c) => (c.id === crateId ? { ...c, loaded: true } : c));
+  const allLoadedNow = nextCrates.length > 0 && nextCrates.every((c) => c.loaded) && !train.bonusClaimed;
+
+  let bonusCoins = 0;
+  let bonusXp = 0;
+  let bonusDecorId: string | undefined;
+  let nextFertilizer = state.fertilizerCount;
+  let nextElixirs = state.growthElixirCount || 0;
+  let nextBait = state.fishingBaitCharges || 0;
+  const nextSeeds = { ...state.seeds };
+  let totalTrainsCompleted = train.totalTrainsCompleted;
+
+  if (allLoadedNow) {
+    totalTrainsCompleted += 1;
+    bonusCoins = Math.round(320 + state.level * 18);
+    bonusXp = Math.round(160 + state.level * 8);
+    nextFertilizer += 2;
+    nextElixirs += 1;
+    nextBait += 3;
+    if (totalTrainsCompleted === 1) {
+      bonusDecorId = 'station_clock';
+    } else if (totalTrainsCompleted === 2) {
+      bonusDecorId = 'vintage_locomotive_decor';
+    } else if (Math.random() < 0.25) {
+      bonusDecorId = Math.random() < 0.5 ? 'station_clock' : 'vintage_locomotive_decor';
+    }
+    if (bonusDecorId) {
+      nextSeeds[bonusDecorId] = (nextSeeds[bonusDecorId] || 0) + 1;
+    }
+  }
+
+  const nextTrain: TrainStationState = {
+    ...train,
+    crates: nextCrates,
+    bonusClaimed: train.bonusClaimed || allLoadedNow,
+    totalTrainsCompleted,
+    totalCratesShipped: train.totalCratesShipped + 1,
+  };
+
+  const baseNext: GameState = {
+    ...state,
+    coins: state.coins + crate.rewardCoins + bonusCoins,
+    inventory: nextInventory,
+    seeds: nextSeeds,
+    fertilizerCount: nextFertilizer,
+    growthElixirCount: nextElixirs,
+    fishingBaitCharges: nextBait,
+    trainStation: nextTrain,
+    eventState: {
+      ...state.eventState,
+      points: state.eventState.points + 25 + (allLoadedNow ? 45 : 0),
+    },
+    stats: {
+      ...state.stats,
+      totalSoldCoins: state.stats.totalSoldCoins + crate.rewardCoins + bonusCoins,
+      totalTrainExports: (state.stats.totalTrainExports || 0) + 1,
+    },
+  };
+
+  const xpRes = addXpAndCheckLevelUp(baseNext, crate.rewardXp + bonusXp);
+  let quested = advanceQuestProgress(xpRes.state, 'train_export', 1);
+  quested = advanceQuestProgress(quested, 'sell_coins', crate.rewardCoins + bonusCoins);
+
+  return {
+    ok: true,
+    state: quested,
+    crate,
+    allLoadedBonus: allLoadedNow,
+    bonusCoins,
+    bonusXp,
+    bonusDecorId,
+  };
+}
+
+export function dispatchTrainEarly(state: GameState): { ok: boolean; state: GameState; error?: string } {
+  const train = state.trainStation || createInitialTrainStationState();
+  if (!train.active) {
+    return { ok: false, state, error: 'Aktuell steht kein Zug am Bahnsteig.' };
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      trainStation: {
+        ...train,
+        active: false,
+        remainingMs: 0,
+        cooldownMs: TRAIN_COOLDOWN_MS,
+      },
+    },
+  };
+}
+
 export function generateFishCatchMetrics(
   fishItem: CatalogItem,
   weather: WeatherType,
   fishingLevel: number,
-  usedBait: boolean
+  usedBait: boolean,
+  museumFishSizeBonus = 0
 ): { cm: number; grams: number } {
   const minCm = fishItem.minCm ?? 15;
   const maxCm = fishItem.maxCm ?? 45;
   let ratio = Math.random() * 0.72 + Math.random() * 0.28; // bell-leaning roll
   if (weather === 'rainy' || weather === 'stormy') ratio += 0.08;
   if (usedBait) ratio += 0.09;
+  ratio += museumFishSizeBonus;
   ratio += Math.min(0.12, fishingLevel * 0.005);
-  ratio = Math.max(0.05, Math.min(1.06, ratio)); // slight chance for trophy 106% specimen!
+  ratio = Math.max(0.05, Math.min(1.12, ratio)); // slight chance for trophy specimen!
 
   const cm = Math.round((minCm + (maxCm - minCm) * ratio) * 10) / 10;
   const norm = Math.max(0.15, cm / Math.max(1, maxCm));
@@ -434,7 +941,8 @@ export function getSeasonFairKey(day: number, season: Season): string {
 
 export function evaluateVillageFair(
   state: GameState,
-  showcaseItemId?: string
+  showcaseItemId?: string,
+  showcaseQuality: HarvestQuality = 'normal'
 ): FairSubmissionResult {
   const farmCharm = calculateFarmCharm(state.tiles);
   const charmScore = Math.min(180, Math.round(farmCharm * 1.15));
@@ -462,10 +970,20 @@ export function evaluateVillageFair(
 
   let produceScore = 0;
   let validItemId: string | undefined;
-  if (showcaseItemId && (state.inventory[showcaseItemId] || 0) > 0) {
+  let validQuality: HarvestQuality | undefined;
+  const ownedCount = showcaseItemId
+    ? showcaseQuality === 'gold'
+      ? state.qualityInventory?.gold?.[showcaseItemId] || 0
+      : showcaseQuality === 'giant'
+      ? state.qualityInventory?.giant?.[showcaseItemId] || 0
+      : state.inventory[showcaseItemId] || 0
+    : 0;
+
+  if (showcaseItemId && ownedCount > 0) {
     const item = CATALOG_BY_ID[showcaseItemId];
     if (item) {
       validItemId = item.id;
+      validQuality = showcaseQuality;
       const categoryBonus =
         item.category === 'artisan'
           ? 24
@@ -475,7 +993,12 @@ export function evaluateVillageFair(
           ? 16
           : 12;
       const seasonBonus = item.seasons.includes(state.season) ? 16 : 4;
-      produceScore = Math.min(130, Math.round(item.sellPrice * 0.11) + categoryBonus + seasonBonus);
+      const qualityBonus = showcaseQuality === 'giant' ? 55 : showcaseQuality === 'gold' ? 28 : 0;
+      const maxProduceCap = showcaseQuality === 'giant' ? 185 : showcaseQuality === 'gold' ? 160 : 130;
+      produceScore = Math.min(
+        maxProduceCap,
+        Math.round(item.sellPrice * 0.11) + categoryBonus + seasonBonus + qualityBonus
+      );
     }
   }
 
@@ -501,6 +1024,7 @@ export function evaluateVillageFair(
     cleanlinessScore,
     produceScore,
     submittedItemId: validItemId,
+    submittedQuality: validQuality,
     medal,
     rewardCoins,
     rewardXp,
@@ -679,12 +1203,17 @@ export function createDailyShopSpecialOrder(
   };
 }
 
+export const SHOP_MAX_BASE_VISITORS = 50;
+export const SHOP_EXPANDED_UNLOCK_LEVEL = 220;
+export const SHOP_MAX_EXPANDED_VISITORS = 80;
+
 export function createDailyShopTargetVisitors(
   season: Season,
   weather: WeatherType,
   farmCharm: number,
   stockedVariety = 0,
-  reputation = 10
+  reputation = 10,
+  level = 1
 ): number {
   let target = 23 + Math.floor(Math.random() * 11); // 23..33 basis from village
   if (season === 'spring' || season === 'summer') target += 4;
@@ -695,7 +1224,15 @@ export function createDailyShopTargetVisitors(
   if (stockedVariety >= 4) target += 4;
   if (stockedVariety >= 8) target += 3;
   target += Math.floor(Math.max(0, Math.min(100, reputation)) / 15); // up to +6/+7 from reputation
-  return Math.max(18, Math.min(50, target));
+
+  if (level >= SHOP_EXPANDED_UNLOCK_LEVEL) {
+    // Ab Level 220 kommen zusätzliche Kunden aus dem Umland (+22..+30), Basis-Cap steigt auf 80 Besucher/Tag!
+    const lateLevelBonus = 22 + Math.min(8, Math.floor((level - SHOP_EXPANDED_UNLOCK_LEVEL) / 3));
+    target += lateLevelBonus;
+    return Math.max(45, Math.min(SHOP_MAX_EXPANDED_VISITORS, target));
+  }
+
+  return Math.max(18, Math.min(SHOP_MAX_BASE_VISITORS, target));
 }
 
 export function createInitialFarmShopState(): FarmShopState {
@@ -1422,6 +1959,7 @@ function generateDailyMailDelivery(params: {
       !item.isEventExclusive &&
       !item.isMerchantExclusive &&
       !item.isFairExclusive &&
+      !item.isSpecialExclusive &&
       item.seedCost > 0 &&
       item.unlockLevel <= level &&
       item.seasons.includes(season)
@@ -1432,6 +1970,7 @@ function generateDailyMailDelivery(params: {
       !item.isEventExclusive &&
       !item.isMerchantExclusive &&
       !item.isFairExclusive &&
+      !item.isSpecialExclusive &&
       item.seedCost > 0 &&
       item.unlockLevel <= level
   );
@@ -2053,6 +2592,10 @@ export function createInitialGameState(petType: PetType = 'dog'): GameState {
       champignon: 2,
     },
     inventory: {},
+    qualityInventory: {
+      gold: {},
+      giant: {},
+    },
     fertilizerCount: 3,
     selectedTool: 'hand',
     selectedSeedId: 'radish',
@@ -2105,6 +2648,7 @@ export function createInitialGameState(petType: PetType = 'dog'): GameState {
     almanac: {
       discoveredIds: ['radish', 'wheat', 'champignon'],
       fishRecords: {},
+      qualityDiscovered: { gold: [], giant: [] },
     },
     villageFair: {
       judgedSeasonKeys: [],
@@ -2120,6 +2664,8 @@ export function createInitialGameState(petType: PetType = 'dog'): GameState {
     themePark: createInitialThemeParkState(1),
     economyCrisis: createInitialEconomyCrisisState(1),
     mine: createInitialMineState(1, 1),
+    museum: createInitialMuseumState(),
+    trainStation: createInitialTrainStationState(),
     flyAgaricPos: null,
     mushroomEffect: {
       psychedelicRemainingMs: 0,
@@ -2157,6 +2703,9 @@ export function createInitialGameState(petType: PetType = 'dog'): GameState {
       totalFiresHelped: 0,
       totalCrisesSurvived: 0,
       totalRepairsPaid: 0,
+      totalGoldHarvested: 0,
+      totalGiantHarvested: 0,
+      totalTrainExports: 0,
       harvestedByItem: {},
       craftedByItem: {},
     },
@@ -2191,12 +2740,35 @@ export function addXpAndCheckLevelUp(
     xp = 0;
   }
 
+  let nextFarmShop = state.farmShop;
+  if (state.level < SHOP_EXPANDED_UNLOCK_LEVEL && level >= SHOP_EXPANDED_UNLOCK_LEVEL && state.farmShop) {
+    const stockedVariety = Object.entries(state.farmShop.stock || {}).filter(
+      ([id, qty]) => qty > 0 && CATALOG_BY_ID[id]?.category === 'artisan'
+    ).length;
+    const expandedTarget =
+      createDailyShopTargetVisitors(
+        state.season,
+        state.weather,
+        calculateFarmCharm(state.tiles),
+        stockedVariety,
+        state.farmShop.reputation ?? 10,
+        level
+      ) +
+      getThemeParkMetrics(state.themePark).shopVisitorBonus +
+      getMuseumBonuses(state.museum).extraShopVisitors;
+    nextFarmShop = {
+      ...state.farmShop,
+      dailyTargetVisitors: Math.max(state.farmShop.dailyTargetVisitors || 0, expandedTarget),
+    };
+  }
+
   return {
     state: {
       ...state,
       xp,
       level,
       coins,
+      farmShop: nextFarmShop,
     },
     leveledUpTo,
   };
@@ -2668,6 +3240,7 @@ export function advanceGameTick(
     economyLevy?: { amount: number; reason: string };
     shopSpoilage?: { totalLostQty: number; items: { itemId: string; lostQty: number }[] };
     partnerMorningHelp?: { partnerName: string; wateredCount: number; giftLabel: string };
+    trainArrived?: number;
   };
 } {
   let state = prev;
@@ -2709,12 +3282,18 @@ export function advanceGameTick(
     economyLevy?: { amount: number; reason: string };
     shopSpoilage?: { totalLostQty: number; items: { itemId: string; lostQty: number }[] };
     partnerMorningHelp?: { partnerName: string; wateredCount: number; giftLabel: string };
+    trainArrived?: number;
   } = {};
 
   const houseBonuses = getHouseBonuses(state.house);
   const almanacBonuses = getAlmanacBonuses(state.almanac);
   const partnerBonuses = getPartnerBonuses(state.romance);
-  let almanac = state.almanac || { discoveredIds: [], fishRecords: {} };
+  const museumBonuses = getMuseumBonuses(state.museum);
+  let almanac = state.almanac || { discoveredIds: [], fishRecords: {}, qualityDiscovered: { gold: [], giant: [] } };
+  const qualityInventory = {
+    gold: { ...(state.qualityInventory?.gold || {}) },
+    giant: { ...(state.qualityInventory?.giant || {}) },
+  };
 
   let feastBuff = state.feastBuff
     ? { ...state.feastBuff }
@@ -3284,6 +3863,15 @@ export function advanceGameTick(
 
       const nextProgress = Math.min(item.growthMs, ent.progressMs + deltaMs * speedMult);
       const ready = nextProgress >= item.growthMs;
+      let nextQuality = ent.quality;
+      if (ready && !ent.ready && !nextQuality && (ent.category === 'crop' || ent.category === 'mushroom' || ent.category === 'tree')) {
+        const luckActiveNow = (state.mushroomEffect?.luckBuffRemainingMs ?? 0) > 0;
+        nextQuality = rollHarvestQuality(
+          { ...tile, watered, enriched, entity: ent },
+          museumBonuses.qualityChanceBonus,
+          luckActiveNow
+        );
+      }
 
       return {
         ...tile,
@@ -3297,6 +3885,7 @@ export function advanceGameTick(
           ...ent,
           progressMs: nextProgress,
           ready,
+          ...(nextQuality ? { quality: nextQuality } : {}),
         },
       };
     })
@@ -3440,7 +4029,18 @@ export function advanceGameTick(
       const ent = target.entity!;
       const item = CATALOG_BY_ID[ent.itemId];
       if (item) {
-        inventory[item.id] = (inventory[item.id] || 0) + 1;
+        const harvestQuality: HarvestQuality = ent.quality || 'normal';
+        if (harvestQuality === 'gold' || harvestQuality === 'giant') {
+          qualityInventory[harvestQuality][item.id] = (qualityInventory[harvestQuality][item.id] || 0) + 1;
+          almanac = recordQualityDiscovery(almanac, item.id, harvestQuality).almanac;
+          if (harvestQuality === 'gold') {
+            stats.totalGoldHarvested = (stats.totalGoldHarvested || 0) + 1;
+          } else {
+            stats.totalGiantHarvested = (stats.totalGiantHarvested || 0) + 1;
+          }
+        } else {
+          inventory[item.id] = (inventory[item.id] || 0) + 1;
+        }
         stats.totalHarvested += 1;
         stats.harvestedByItem = {
           ...(stats.harvestedByItem || {}),
@@ -3461,7 +4061,7 @@ export function advanceGameTick(
         if (ent.category === 'animal') {
           workingTiles[target.y][target.x] = {
             ...target,
-            entity: { ...ent, progressMs: 0, ready: false, harvestCount: ent.harvestCount + 1 },
+            entity: { ...ent, progressMs: 0, ready: false, harvestCount: ent.harvestCount + 1, quality: undefined },
           };
         } else if (ent.category === 'meat') {
           workingTiles[target.y][target.x] = {
@@ -3473,7 +4073,7 @@ export function advanceGameTick(
           const resetProgress = Math.max(0, item.growthMs - regrowMs);
           workingTiles[target.y][target.x] = {
             ...target,
-            entity: { ...ent, progressMs: resetProgress, ready: false, harvestCount: ent.harvestCount + 1 },
+            entity: { ...ent, progressMs: resetProgress, ready: false, harvestCount: ent.harvestCount + 1, quality: undefined },
           };
         } else {
           const nextM = Math.max(0, (target.wateredRemainingMs ?? 0) - MAX_MOISTURE_MS * 0.35);
@@ -3486,17 +4086,19 @@ export function advanceGameTick(
           };
         }
         const bonusCoins = pet.type === 'pig' ? Math.min(40, pet.level * 2) : 0;
-        const bonusXp = item.xpReward + (pet.type === 'cat' ? Math.min(35, pet.level * 2) : 0);
+        const qualityXpMult = getQualityXpMult(harvestQuality);
+        const bonusXp = Math.round(item.xpReward * qualityXpMult) + (pet.type === 'cat' ? Math.min(35, pet.level * 2) : 0);
         coins += bonusCoins;
         const xr = addXpAndCheckLevelUp({ ...state, coins, xp, level, almanac }, bonusXp);
         coins = xr.state.coins;
         xp = xr.state.xp;
         level = xr.state.level;
 
+        const qBadge = harvestQuality === 'giant' ? '✦ ' : harvestQuality === 'gold' ? '★ ' : '';
         actedTile = {
           x: target.x,
           y: target.y,
-          text: `${pet.name}: +1 ${item.produceName}`,
+          text: `${pet.name}: +1 ${qBadge}${item.produceName}`,
         };
       }
     } else if ((pet.type === 'dog' || pet.type === 'alien') && dryCrops.length > 0) {
@@ -3577,9 +4179,7 @@ export function advanceGameTick(
         return w;
       }
 
-      const roleMeta = WORKER_ROLES[w.role];
-      const levelSpeedBonus = Math.min(3500, (w.level - 1) * 180);
-      w.workCooldownMs = Math.max(4500, roleMeta.baseCooldownMs - levelSpeedBonus);
+      w.workCooldownMs = getWorkerActionCooldownMs(w.role, w.level, w.promoted);
 
       const unlockedList: TileData[] = [];
       for (let ty = 0; ty < GRID_SIZE; ty++) {
@@ -3614,7 +4214,18 @@ export function advanceGameTick(
         const item = CATALOG_BY_ID[ent.itemId];
         if (!item) return false;
 
-        inventory[item.id] = (inventory[item.id] || 0) + 1;
+        const harvestQuality: HarvestQuality = ent.quality || 'normal';
+        if (harvestQuality === 'gold' || harvestQuality === 'giant') {
+          qualityInventory[harvestQuality][item.id] = (qualityInventory[harvestQuality][item.id] || 0) + 1;
+          almanac = recordQualityDiscovery(almanac, item.id, harvestQuality).almanac;
+          if (harvestQuality === 'gold') {
+            stats.totalGoldHarvested = (stats.totalGoldHarvested || 0) + 1;
+          } else {
+            stats.totalGiantHarvested = (stats.totalGiantHarvested || 0) + 1;
+          }
+        } else {
+          inventory[item.id] = (inventory[item.id] || 0) + 1;
+        }
         stats.totalHarvested += 1;
         stats.harvestedByItem = {
           ...(stats.harvestedByItem || {}),
@@ -3636,6 +4247,7 @@ export function advanceGameTick(
               progressMs: resetProgress,
               ready: false,
               harvestCount: ent.harvestCount + 1,
+              quality: undefined,
             },
           };
         } else {
@@ -3651,7 +4263,10 @@ export function advanceGameTick(
           };
         }
 
-        const xr = addXpAndCheckLevelUp({ ...state, coins, xp, level, almanac }, item.xpReward);
+        const xr = addXpAndCheckLevelUp(
+          { ...state, coins, xp, level, almanac },
+          Math.round(item.xpReward * getQualityXpMult(harvestQuality))
+        );
         coins = xr.state.coins;
         xp = xr.state.xp;
         level = xr.state.level;
@@ -3662,7 +4277,8 @@ export function advanceGameTick(
             ? 'harvest_tree'
             : 'harvest_crop';
         addWorkerQuest(questKind, 1, item.id);
-        actionResult = { x: target.x, y: target.y, text: `${w.name}: +1 ${item.produceName}` };
+        const qBadge = harvestQuality === 'giant' ? '✦ ' : harvestQuality === 'gold' ? '★ ' : '';
+        actionResult = { x: target.x, y: target.y, text: `${w.name}: +1 ${qBadge}${item.produceName}` };
         return true;
       };
 
@@ -3942,8 +4558,11 @@ export function advanceGameTick(
         weather,
         calculateFarmCharm(workingTiles),
         stockedVarietyCount,
-        baseShop.reputation ?? 10
-      ) + getThemeParkMetrics(state.themePark).shopVisitorBonus;
+        baseShop.reputation ?? 10,
+        level
+      ) +
+      getThemeParkMetrics(state.themePark).shopVisitorBonus +
+      museumBonuses.extraShopVisitors;
     baseShop.specialOrder = createDailyShopSpecialOrder(day, level, season, weather);
     baseShop.nextVisitorMs = 4500;
   }
@@ -4351,7 +4970,9 @@ export function advanceGameTick(
                 trendMult *
                 houseBonuses.sellMult *
                 almanacBonuses.sellMult *
-                partnerBonuses.sellMult
+                partnerBonuses.sellMult *
+                museumBonuses.sellMult *
+                (item.category === 'artisan' ? museumBonuses.artisanSellMult : 1)
             );
             const lineCoins = unitPrice * actualQty;
 
@@ -4475,9 +5096,10 @@ export function advanceGameTick(
   baseShop.visitors = nextVisitors;
 
   const shopHours = ingameMinutes >= 360 && ingameMinutes <= 1410;
+  const maxConcurrentShopVisitors = level >= SHOP_EXPANDED_UNLOCK_LEVEL ? 15 : 10;
   if (shopHours && baseShop.spawnedToday < baseShop.dailyTargetVisitors) {
     baseShop.nextVisitorMs -= deltaMs;
-    if (baseShop.nextVisitorMs <= 0 && baseShop.visitors.length < 10) {
+    if (baseShop.nextVisitorMs <= 0 && baseShop.visitors.length < maxConcurrentShopVisitors) {
       // Pick an available village resident from one of the ~30 houses (excluding any currently burning house!)
       const outResidentIds = new Set(
         baseShop.visitors.map((v) => v.residentId).filter((id): id is string => Boolean(id))
@@ -4517,12 +5139,12 @@ export function advanceGameTick(
       const remainingToSpawn = Math.max(1, baseShop.dailyTargetVisitors - baseShop.spawnedToday);
       const remainingMinutes = Math.max(15, 1410 - ingameMinutes);
       const avgRealMsPerVisitor = Math.max(
-        4500,
+        3000,
         Math.min(18_000, Math.round((remainingMinutes * REAL_MS_PER_INGAME_MINUTE) / remainingToSpawn))
       );
       baseShop.nextVisitorMs = Math.round(avgRealMsPerVisitor * (0.65 + Math.random() * 0.6));
     } else if (baseShop.nextVisitorMs <= 0) {
-      baseShop.nextVisitorMs = 3500;
+      baseShop.nextVisitorMs = 3000;
     }
   }
 
@@ -4846,7 +5468,11 @@ export function advanceGameTick(
       : rawBoard;
 
   const rawMine = state.mine || createInitialMineState(day, level);
-  const nextMaxMineStamina = getMaxMineStamina(level, rawMine.pickaxeTier || 1);
+  const nextMaxMineStamina = getMaxMineStamina(
+    level,
+    rawMine.pickaxeTier || 1,
+    museumBonuses.mineMaxStaminaBonus
+  );
   const mine: MineState =
     rawMine.lastRefillDay !== day
       ? {
@@ -4859,6 +5485,51 @@ export function advanceGameTick(
           ...rawMine,
           maxStamina: nextMaxMineStamina,
         };
+
+  // 6c-2. Dorf-Bahnhof Freight Train Lifecycle (unlocks at Level 5)
+  const rawTrain = state.trainStation || createInitialTrainStationState();
+  let trainStation: TrainStationState = {
+    ...rawTrain,
+    crates: [...(rawTrain.crates || [])],
+  };
+  if (level >= TRAIN_UNLOCK_LEVEL) {
+    if (trainStation.active) {
+      const nextTrainRem = trainStation.remainingMs - deltaMs;
+      if (nextTrainRem <= 0) {
+        trainStation = {
+          ...trainStation,
+          active: false,
+          remainingMs: 0,
+          cooldownMs: TRAIN_COOLDOWN_MS,
+        };
+      } else {
+        trainStation = {
+          ...trainStation,
+          remainingMs: nextTrainRem,
+        };
+      }
+    } else {
+      const nextTrainCd = trainStation.cooldownMs - deltaMs;
+      if (nextTrainCd <= 0 || trainStation.trainNumber === 0) {
+        const nextNum = (trainStation.trainNumber || 0) + 1;
+        trainStation = {
+          ...trainStation,
+          active: true,
+          remainingMs: TRAIN_STAY_DURATION_MS,
+          cooldownMs: 0,
+          trainNumber: nextNum,
+          crates: generateTrainShipment(level, season, nextNum),
+          bonusClaimed: false,
+        };
+        events.trainArrived = nextNum;
+      } else {
+        trainStation = {
+          ...trainStation,
+          cooldownMs: nextTrainCd,
+        };
+      }
+    }
+  }
 
   // 6d. Married Partner Farm Stroll & Daily Morning Help
   let fertilizerCount = state.fertilizerCount;
@@ -4941,6 +5612,7 @@ export function advanceGameTick(
     tiles: workingTiles,
     seeds,
     inventory,
+    qualityInventory,
     fertilizerCount,
     growthElixirCount,
     pet,
@@ -4958,6 +5630,8 @@ export function advanceGameTick(
     themePark,
     economyCrisis,
     mine,
+    museum: state.museum || createInitialMuseumState(),
+    trainStation,
     flyAgaricPos,
     mushroomEffect,
     feastBuff,
@@ -5077,8 +5751,12 @@ export function migrateGameState(raw: Partial<GameState>): GameState | null {
     ? {
         discoveredIds: Array.isArray(raw.almanac.discoveredIds) ? [...raw.almanac.discoveredIds] : [],
         fishRecords: raw.almanac.fishRecords || {},
+        qualityDiscovered: {
+          gold: Array.isArray(raw.almanac.qualityDiscovered?.gold) ? [...raw.almanac.qualityDiscovered.gold] : [],
+          giant: Array.isArray(raw.almanac.qualityDiscovered?.giant) ? [...raw.almanac.qualityDiscovered.giant] : [],
+        },
       }
-    : { ...fresh.almanac, discoveredIds: [...fresh.almanac.discoveredIds] };
+    : { ...fresh.almanac, discoveredIds: [...fresh.almanac.discoveredIds], qualityDiscovered: { gold: [], giant: [] } };
 
   // Retroactively register any already-owned or planted items in Almanac
   const registerIfTrackable = (id: string) => {
@@ -5114,7 +5792,13 @@ export function migrateGameState(raw: Partial<GameState>): GameState | null {
     tiles,
     wateringCanTier: raw.wateringCanTier || 1,
     pet: raw.pet || fresh.pet,
-    workers: Array.isArray(raw.workers) ? raw.workers : [],
+    workers: Array.isArray(raw.workers)
+      ? raw.workers.map((w) => ({
+          ...w,
+          promoted: Boolean(w.promoted),
+          dailyWage: w.promoted ? getWorkerDailyWage(w.role, true) : w.dailyWage,
+        }))
+      : [],
     craftingJobs: Array.isArray(raw.craftingJobs) ? raw.craftingJobs : [],
     merchant: raw.merchant || fresh.merchant,
     fishingBaitCharges: typeof raw.fishingBaitCharges === 'number' ? raw.fishingBaitCharges : 0,
@@ -5266,28 +5950,49 @@ export function migrateGameState(raw: Partial<GameState>): GameState | null {
         }
       : createInitialEconomyCrisisState(raw.day || 1),
     marketCrashedItems: Array.isArray(raw.marketCrashedItems) ? raw.marketCrashedItems : [],
-    mine: raw.mine
+    mine: (() => {
+      const mBonus = getMuseumBonuses(raw.museum).mineMaxStaminaBonus;
+      return raw.mine
+        ? {
+            unlockedFloor: raw.mine.unlockedFloor ?? 1,
+            currentFloor: raw.mine.currentFloor ?? 1,
+            maxStamina: getMaxMineStamina(raw.level || 1, raw.mine.pickaxeTier || 1, mBonus),
+            stamina:
+              typeof raw.mine.stamina === 'number'
+                ? raw.mine.stamina
+                : getMaxMineStamina(raw.level || 1, raw.mine.pickaxeTier || 1, mBonus),
+            pickaxeTier: raw.mine.pickaxeTier || 1,
+            ores: raw.mine.ores || {},
+            relics: raw.mine.relics || {},
+            discoveredRelics: Array.isArray(raw.mine.discoveredRelics) ? raw.mine.discoveredRelics : [],
+            totalRocksMined: raw.mine.totalRocksMined ?? 0,
+            board:
+              Array.isArray(raw.mine.board) && raw.mine.board.length > 0
+                ? raw.mine.board
+                : generateMineBoard(raw.mine.currentFloor ?? 1),
+            ladderRevealed: Boolean(raw.mine.ladderRevealed),
+            lastRefillDay: raw.mine.lastRefillDay ?? (raw.day || 1),
+          }
+        : createInitialMineState(raw.day || 1, raw.level || 1);
+    })(),
+    qualityInventory: {
+      gold: { ...(raw.qualityInventory?.gold || {}) },
+      giant: { ...(raw.qualityInventory?.giant || {}) },
+    },
+    museum: raw.museum
       ? {
-          unlockedFloor: raw.mine.unlockedFloor ?? 1,
-          currentFloor: raw.mine.currentFloor ?? 1,
-          maxStamina: getMaxMineStamina(raw.level || 1, raw.mine.pickaxeTier || 1),
-          stamina:
-            typeof raw.mine.stamina === 'number'
-              ? raw.mine.stamina
-              : getMaxMineStamina(raw.level || 1, raw.mine.pickaxeTier || 1),
-          pickaxeTier: raw.mine.pickaxeTier || 1,
-          ores: raw.mine.ores || {},
-          relics: raw.mine.relics || {},
-          discoveredRelics: Array.isArray(raw.mine.discoveredRelics) ? raw.mine.discoveredRelics : [],
-          totalRocksMined: raw.mine.totalRocksMined ?? 0,
-          board:
-            Array.isArray(raw.mine.board) && raw.mine.board.length > 0
-              ? raw.mine.board
-              : generateMineBoard(raw.mine.currentFloor ?? 1),
-          ladderRevealed: Boolean(raw.mine.ladderRevealed),
-          lastRefillDay: raw.mine.lastRefillDay ?? (raw.day || 1),
+          donatedIds: Array.isArray(raw.museum.donatedIds) ? [...raw.museum.donatedIds] : [],
+          exhibits: raw.museum.exhibits || {},
+          allWingsRewarded: Boolean(raw.museum.allWingsRewarded),
         }
-      : createInitialMineState(raw.day || 1, raw.level || 1),
+      : createInitialMuseumState(),
+    trainStation: raw.trainStation
+      ? {
+          ...createInitialTrainStationState(),
+          ...raw.trainStation,
+          crates: Array.isArray(raw.trainStation.crates) ? raw.trainStation.crates : [],
+        }
+      : createInitialTrainStationState(),
     neighbors: normalizedNeighbors,
     romance: raw.romance
       ? {
@@ -5298,6 +6003,9 @@ export function migrateGameState(raw: Partial<GameState>): GameState | null {
     stats: {
       ...fresh.stats,
       ...(raw.stats || {}),
+      totalGoldHarvested: raw.stats?.totalGoldHarvested || 0,
+      totalGiantHarvested: raw.stats?.totalGiantHarvested || 0,
+      totalTrainExports: raw.stats?.totalTrainExports || 0,
       harvestedByItem: raw.stats?.harvestedByItem || {},
       craftedByItem: raw.stats?.craftedByItem || {},
     },
@@ -5652,6 +6360,7 @@ export function applyNewDayStateReset(
   const stockedVarietyCount = Object.entries(baseShop.stock).filter(
     ([id, qty]) => qty > 0 && CATALOG_BY_ID[id]?.category === 'artisan'
   ).length;
+  const museumBonusesDay = getMuseumBonuses(prev.museum);
   const nextFarmShop: FarmShopState =
     dayChanged || seasonChanged
       ? {
@@ -5669,8 +6378,11 @@ export function applyNewDayStateReset(
               prev.weather,
               calculateFarmCharm(prev.tiles),
               stockedVarietyCount,
-              baseShop.reputation ?? 10
-            ) + getThemeParkMetrics(prev.themePark).shopVisitorBonus,
+              baseShop.reputation ?? 10,
+              prev.level
+            ) +
+            getThemeParkMetrics(prev.themePark).shopVisitorBonus +
+            museumBonusesDay.extraShopVisitors,
           specialOrder: createDailyShopSpecialOrder(targetDay, prev.level, nextSeason, prev.weather),
           nextVisitorMs: 4500,
         }
@@ -5687,7 +6399,11 @@ export function applyNewDayStateReset(
       : rawBoard;
 
   const rawMine = prev.mine || createInitialMineState(targetDay, prev.level);
-  const maxStamina = getMaxMineStamina(prev.level, rawMine.pickaxeTier || 1);
+  const maxStamina = getMaxMineStamina(
+    prev.level,
+    rawMine.pickaxeTier || 1,
+    museumBonusesDay.mineMaxStaminaBonus
+  );
   const nextMine: MineState = dayChanged
     ? {
         ...rawMine,
@@ -5695,7 +6411,10 @@ export function applyNewDayStateReset(
         stamina: maxStamina,
         lastRefillDay: targetDay,
       }
-    : rawMine;
+    : {
+        ...rawMine,
+        maxStamina,
+      };
 
   const nextBusinesses: VillageBusinessState | undefined = prev.villageBusinesses
     ? {

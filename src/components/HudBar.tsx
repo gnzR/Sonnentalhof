@@ -19,6 +19,7 @@ import {
   Flame,
   Heart,
   Home,
+  Landmark,
   Lock,
   Mail,
   Moon,
@@ -34,6 +35,7 @@ import {
   Sun,
   Sunrise,
   Sunset,
+  TrainFront,
   Trophy,
   UserCheck,
   Users,
@@ -52,14 +54,17 @@ import {
   SEASON_LABELS,
   WATERING_CAN_TIERS,
   WEATHER_META,
+  WORKER_PROMOTION_UNLOCK_LEVEL,
   WORKERS_UNLOCK_LEVEL,
   xpRequiredForLevel,
 } from '../data/catalog';
 import { ROMANCE_CANDIDATE_BY_ID } from '../data/romance';
 import { THEME_PARK_ATTRACTIONS, THEME_PARK_UNLOCK_LEVEL } from '../data/themePark';
 import { VILLAGE_BUSINESS_UNLOCK_LEVEL, VILLAGE_BUSINESSES } from '../data/village';
+import { MUSEUM_EXHIBITS, TRAIN_UNLOCK_LEVEL } from '../data/museumAndTrain';
 import { getItemName, t } from '../i18n/translations';
 import {
+  canDonateMuseumExhibit,
   formatDurationMs,
   formatIngameTime,
   getAlmanacBonuses,
@@ -215,6 +220,8 @@ export const HudBar: React.FC<HudBarProps> = ({
   const maxWorkers = getMaxWorkersForLevel(gameState.level);
   const workersUnlocked = gameState.level >= WORKERS_UNLOCK_LEVEL;
   const hasStrikingWorker = workersList.some((w) => w.onStrike);
+  const canPromoteAnyWorker =
+    gameState.level >= WORKER_PROMOTION_UNLOCK_LEVEL && workersList.some((w) => !w.promoted);
   const dayInSeason = getDayInSeason(gameState.day);
   const fairKey = getSeasonFairKey(gameState.day, gameState.season);
   const fairReadyToday =
@@ -693,6 +700,8 @@ export const HudBar: React.FC<HudBarProps> = ({
               'village_board',
               'neighbors',
               'mine',
+              'museum',
+              'train_station',
               'village_business',
               'theme_park',
             ];
@@ -702,10 +711,23 @@ export const HudBar: React.FC<HudBarProps> = ({
             const isWorldActive = worldModals.includes(activeModal);
             const isGoalActive = goalModals.includes(activeModal);
 
+            const museumDonatedCount = (gameState.museum?.donatedIds || []).length;
+            const museumDonatableCount = MUSEUM_EXHIBITS.filter((e) =>
+              canDonateMuseumExhibit(gameState, e)
+            ).length;
+            const trainActive = Boolean(gameState.trainStation?.active);
+            const trainUnlocked = gameState.level >= TRAIN_UNLOCK_LEVEL;
+            const trainLoadedCount = (gameState.trainStation?.crates || []).filter((c) => c.loaded).length;
+
             const farmAlertCount =
               (hasStrikingWorker ? 1 : 0) + (hasPendingMail ? 1 : 0) + craftingCount;
             const worldAlertCount =
-              openBoardOrders + (gameState.merchant?.active ? 1 : 0) + romanceAlertCount + repairAlertCount;
+              openBoardOrders +
+              (gameState.merchant?.active ? 1 : 0) +
+              romanceAlertCount +
+              repairAlertCount +
+              museumDonatableCount +
+              (trainActive ? 1 : 0);
             const goalAlertCount = readyQuestsCount + (fairReadyToday ? 1 : 0);
 
             type MenuEntry = {
@@ -750,6 +772,8 @@ export const HudBar: React.FC<HudBarProps> = ({
                 label: 'Personal',
                 detail: hasStrikingWorker
                   ? 'Achtung: Personal im Streik!'
+                  : canPromoteAnyWorker
+                  ? `${workersList.length}/${maxWorkers} angestellt · Beförderung bereit!`
                   : workersUnlocked
                   ? `${workersList.length}/${maxWorkers} angestellt`
                   : `Ab Level ${WORKERS_UNLOCK_LEVEL}`,
@@ -758,8 +782,14 @@ export const HudBar: React.FC<HudBarProps> = ({
                 ) : (
                   <Lock className="w-4 h-4 text-[#8f7758]" />
                 ),
-                badge: hasStrikingWorker ? '!' : workersUnlocked ? `${workersList.length}/${maxWorkers}` : undefined,
-                tone: hasStrikingWorker ? 'rose' : undefined,
+                badge: hasStrikingWorker
+                  ? '!'
+                  : canPromoteAnyWorker
+                  ? '★'
+                  : workersUnlocked
+                  ? `${workersList.length}/${maxWorkers}`
+                  : undefined,
+                tone: hasStrikingWorker ? 'rose' : canPromoteAnyWorker ? 'amber' : undefined,
               },
               {
                 modal: 'mailbox',
@@ -806,6 +836,32 @@ export const HudBar: React.FC<HudBarProps> = ({
                 detail: `Ebene ${mineFloor} (Rekord ${mineUnlockedFloor}) · Schmiede`,
                 icon: <Mountain className="w-4 h-4 text-slate-700" />,
                 badge: `Eb.${mineFloor}`,
+              },
+              {
+                modal: 'museum',
+                label: 'Dorf-Museum',
+                detail:
+                  museumDonatableCount > 0
+                    ? `${museumDonatableCount} Exponat(e) stiftbar · ${museumDonatedCount}/${MUSEUM_EXHIBITS.length}`
+                    : `${museumDonatedCount}/${MUSEUM_EXHIBITS.length} Ausstellungsstücke`,
+                icon: <Landmark className="w-4 h-4 text-amber-700" />,
+                badge:
+                  museumDonatableCount > 0
+                    ? `+${museumDonatableCount}`
+                    : `${museumDonatedCount}/${MUSEUM_EXHIBITS.length}`,
+                tone: museumDonatableCount > 0 ? 'emerald' : undefined,
+              },
+              {
+                modal: 'train_station',
+                label: 'Dorf-Bahnhof & Güterzug',
+                detail: !trainUnlocked
+                  ? `Güterverkehr ab Hof-Level ${TRAIN_UNLOCK_LEVEL}`
+                  : trainActive
+                  ? `Zug am Gleis! Kisten ${trainLoadedCount}/3 · ${formatDurationMs(gameState.trainStation?.remainingMs || 0)}`
+                  : `Nächster Zug in ${formatDurationMs(gameState.trainStation?.cooldownMs || 0)}`,
+                icon: <TrainFront className={`w-4 h-4 ${trainActive ? 'text-emerald-700' : 'text-[#6e4a2e]'}`} />,
+                badge: trainActive ? 'Zug da!' : !trainUnlocked ? `Lvl ${TRAIN_UNLOCK_LEVEL}` : undefined,
+                tone: trainActive ? 'emerald' : undefined,
               },
               {
                 modal: 'village_business',

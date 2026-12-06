@@ -45,7 +45,9 @@ export type ModalType =
   | 'village_board'
   | 'mine'
   | 'village_business'
-  | 'theme_park';
+  | 'theme_park'
+  | 'museum'
+  | 'train_station';
 
 export type PetType = 'pig' | 'dog' | 'cat' | 'alien';
 
@@ -70,7 +72,13 @@ export interface FishRecord {
 export interface AlmanacState {
   discoveredIds: string[];
   fishRecords: Record<string, FishRecord>;
+  qualityDiscovered?: {
+    gold: string[];
+    giant: string[];
+  };
 }
+
+export type HarvestQuality = 'normal' | 'gold' | 'giant';
 
 export type FairMedal = 'bronze' | 'silver' | 'gold';
 
@@ -82,6 +90,7 @@ export interface FairSubmissionResult {
   cleanlinessScore: number;
   produceScore: number;
   submittedItemId?: string;
+  submittedQuality?: HarvestQuality;
   medal: FairMedal;
   rewardCoins: number;
   rewardXp: number;
@@ -197,7 +206,9 @@ export type QuestKind =
   | 'event_points'
   | 'village_board'
   | 'pet_help'
-  | 'romance_act';
+  | 'romance_act'
+  | 'museum_donate'
+  | 'train_export';
 
 export interface QuestItem {
   id: string;
@@ -279,6 +290,8 @@ export interface FarmWorker {
   dailyWage: number;
   unpaidWage: number;
   onStrike: boolean;
+  promoted?: boolean;
+  promotedAtDay?: number;
   tasks: WorkerTasks;
   x: number;
   y: number;
@@ -338,6 +351,7 @@ export interface CatalogItem {
   isFairExclusive?: boolean;
   isGiftExclusive?: boolean;
   isMineExclusive?: boolean;
+  isSpecialExclusive?: boolean;
   regrowMs?: number;
   minCm?: number;
   maxCm?: number;
@@ -420,6 +434,7 @@ export interface TileEntity {
   ready: boolean;
   harvestCount: number;
   fedOrWatered: boolean;
+  quality?: HarvestQuality;
   damaged?: boolean;
   withered?: boolean;
   facing?: 'left' | 'right';
@@ -888,6 +903,38 @@ export interface RomanceState {
   pendingNewspaperWedding?: RomanceWeddingReport | null;
 }
 
+export interface MuseumDonatedExhibit {
+  exhibitId: string;
+  donatedItemId: string;
+  donatedDay: number;
+}
+
+export interface MuseumState {
+  donatedIds: string[];
+  exhibits: Record<string, MuseumDonatedExhibit>;
+  allWingsRewarded: boolean;
+}
+
+export interface TrainCrateOrder {
+  id: string;
+  itemId: string;
+  qty: number;
+  rewardCoins: number;
+  rewardXp: number;
+  loaded: boolean;
+}
+
+export interface TrainStationState {
+  active: boolean;
+  remainingMs: number;
+  cooldownMs: number;
+  trainNumber: number;
+  crates: TrainCrateOrder[];
+  bonusClaimed: boolean;
+  totalTrainsCompleted: number;
+  totalCratesShipped: number;
+}
+
 export interface GameState {
   version: number;
   savedAt: number;
@@ -906,6 +953,10 @@ export interface GameState {
   tiles: TileData[][];
   seeds: Record<string, number>;
   inventory: Record<string, number>;
+  qualityInventory?: {
+    gold: Record<string, number>;
+    giant: Record<string, number>;
+  };
   fertilizerCount: number;
   selectedTool: ToolType;
   selectedSeedId: string;
@@ -932,6 +983,8 @@ export interface GameState {
   themePark?: ThemeParkState;
   economyCrisis?: EconomyCrisisState;
   mine?: MineState;
+  museum?: MuseumState;
+  trainStation?: TrainStationState;
   flyAgaricPos: { x: number; y: number } | null;
   mushroomEffect: MushroomEffectState;
   feastBuff?: FeastBuffState;
@@ -956,6 +1009,9 @@ export interface GameState {
     totalFiresHelped?: number;
     totalCrisesSurvived?: number;
     totalRepairsPaid?: number;
+    totalGoldHarvested?: number;
+    totalGiantHarvested?: number;
+    totalTrainExports?: number;
     harvestedByItem?: Record<string, number>;
     craftedByItem?: Record<string, number>;
   };

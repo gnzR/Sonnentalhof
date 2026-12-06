@@ -681,6 +681,18 @@ export const ITEM_TRANSLATIONS_EN: Record<
     name: 'Golden Harvest Statue',
     description: 'Monument of pure gold celebrating centuries of farm bounty.',
   },
+  station_clock: {
+    name: 'Sonnental Station Clock',
+    description: 'Wrought-iron railway clock with a gilded dial (+28 Charm).',
+  },
+  vintage_locomotive_decor: {
+    name: 'Miniature Steam Engine',
+    description: 'Nostalgic garden locomotive awarded for grand freight exports (+34 Charm).',
+  },
+  museum_sun_globe: {
+    name: 'Sonnental Armillary Sphere',
+    description: 'Magnificent brass celestial globe from the Village Museum with growth aura (+44 Charm).',
+  },
   preserve_jar: {
     name: 'Preserve Jar Station',
     description: 'Simmering cauldron for bottling sweet jams and tangy pickles.',
@@ -914,6 +926,8 @@ export function translateQuestTitle(lang: Language, title: string): string {
     'Fleißige Hofhelfer einsetzen': 'Employ Farm Workers',
     'Besuch im Sonnental-Freizeitpark': 'Visit Sonnental Theme Park',
     'Wirtschafts-Erfolg im Dorf': 'Village Business Success',
+    'Ausstellungsstück fürs Museum': 'Exhibit for the Museum',
+    'Fracht für den Güterzug': 'Freight for the Cargo Train',
   };
 
   if (mapping[title]) return mapping[title];
@@ -949,6 +963,8 @@ export function translateQuestDesc(lang: Language, desc: string): string {
     [/^Baue (\d+) Erze, Kristalle oder Felsen in der Mine ab\.$/, (m) => `Mine ${m[1]} ores, crystals, or rocks in the mine.`],
     [/^Schließe (\d+) Kunden-Einkäufe in deinem Hofladen ab\.$/, (m) => `Serve ${m[1]} customer sales in your farm shop.`],
     [/^Mache deinem Schwarm ein Geschenk oder führe ein Date aus\.$/, () => `Give your crush a beloved gift or go on a romantic date.`],
+    [/^Stifte (\d+) Exponat.*$/, (m) => `Donate ${m[1]} exhibit (relic, fish, artisan good, or golden harvest) to the Village Museum.`],
+    [/^Verlade (\d+) Frachtkiste.*$/, (m) => `Load ${m[1]} cargo crate onto the freight train at the Village Station.`],
   ];
 
   for (const [re, replacer] of patterns) {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   Briefcase,
   Check,
   Clock,
@@ -10,13 +11,17 @@ import {
   Moon,
   Sparkles,
   Trash2,
+  TrendingUp,
   UserCheck,
   UserPlus,
   X,
 } from 'lucide-react';
 import {
   getMaxWorkersForLevel,
+  getWorkerActionCooldownMs,
+  getWorkerDailyWage,
   WORKER_NAMES,
+  WORKER_PROMOTION_UNLOCK_LEVEL,
   WORKER_ROLES,
   WORKER_WORK_END_MIN,
   WORKER_WORK_START_MIN,
@@ -24,16 +29,19 @@ import {
   workerXpRequiredForLevel,
 } from '../data/catalog';
 import { drawPixelWorker } from '../graphics/pixelSprites';
+import { Language } from '../i18n/translations';
 import { FarmWorker, GameState, WorkerRole, WorkerTasks } from '../types/game';
 
 interface WorkersModalProps {
   gameState: GameState;
+  lang?: Language;
   onClose: () => void;
   onHireWorker: (role: WorkerRole, name: string) => void;
   onFireWorker: (workerId: string) => void;
   onToggleWorkerTask: (workerId: string, task: keyof WorkerTasks) => void;
   onRenameWorker: (workerId: string, nextName: string) => void;
   onPayWorkerArrears: (workerId: string) => void;
+  onPromoteWorker: (workerId: string) => void;
 }
 
 function WorkerPreviewCanvas({ worker, isResting }: { worker: FarmWorker; isResting: boolean }) {
@@ -61,13 +69,16 @@ const TASK_LABELS: { key: keyof WorkerTasks; label: string; hint: string }[] = [
 
 export const WorkersModal: React.FC<WorkersModalProps> = ({
   gameState,
+  lang = 'de',
   onClose,
   onHireWorker,
   onFireWorker,
   onToggleWorkerTask,
   onRenameWorker,
   onPayWorkerArrears,
+  onPromoteWorker,
 }) => {
+  const isEn = lang === 'en';
   const maxWorkers = getMaxWorkersForLevel(gameState.level);
   const workers = gameState.workers || [];
   const isWorkHours =
@@ -91,11 +102,17 @@ export const WorkersModal: React.FC<WorkersModalProps> = ({
   const selectedMeta = WORKER_ROLES[selectedRole];
   const canAffordHire = gameState.coins >= selectedMeta.dailyWage;
   const hasFreeSlot = workers.length < maxWorkers;
+  const promotionUnlocked = gameState.level >= WORKER_PROMOTION_UNLOCK_LEVEL;
 
   const tiers = [
-    { level: 18, slots: 1, label: 'Lvl 18: 1. Angestellter' },
-    { level: 60, slots: 2, label: 'Lvl 60: 2. Angestellter' },
-    { level: 90, slots: 3, label: 'Lvl 90: 3. Angestellter' },
+    { level: 18, slots: 1, label: isEn ? 'Lvl 18: 1st Worker' : 'Lvl 18: 1. Angestellter' },
+    { level: 60, slots: 2, label: isEn ? 'Lvl 60: 2nd Worker' : 'Lvl 60: 2. Angestellter' },
+    { level: 90, slots: 3, label: isEn ? 'Lvl 90: 3rd Worker' : 'Lvl 90: 3. Angestellter' },
+    {
+      level: WORKER_PROMOTION_UNLOCK_LEVEL,
+      slots: 3,
+      label: isEn ? `Lvl ${WORKER_PROMOTION_UNLOCK_LEVEL}: Promotion (+20% Speed)` : `Lvl ${WORKER_PROMOTION_UNLOCK_LEVEL}: Beförderung (+20 % Tempo)`,
+    },
   ];
 
   const buildRolePreviewWorker = (role: WorkerRole): FarmWorker => {
@@ -173,7 +190,7 @@ export const WorkersModal: React.FC<WorkersModalProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               {tiers.map((tier) => {
                 const unlocked = gameState.level >= tier.level;
                 return (
@@ -181,12 +198,18 @@ export const WorkersModal: React.FC<WorkersModalProps> = ({
                     key={tier.level}
                     className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold ${
                       unlocked
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                        ? tier.level >= WORKER_PROMOTION_UNLOCK_LEVEL
+                          ? 'bg-amber-50 border-amber-300 text-amber-950'
+                          : 'bg-emerald-50 border-emerald-300 text-emerald-900'
                         : 'bg-[#f4ecdd] border-[#d6c7ae] text-[#7c664e]'
                     }`}
                   >
                     {unlocked ? (
-                      <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+                      tier.level >= WORKER_PROMOTION_UNLOCK_LEVEL ? (
+                        <Award className="w-4 h-4 text-amber-700 shrink-0" />
+                      ) : (
+                        <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+                      )
                     ) : (
                       <Lock className="w-4 h-4 text-[#8f7758] shrink-0" />
                     )}
@@ -223,15 +246,21 @@ export const WorkersModal: React.FC<WorkersModalProps> = ({
                 const roleMeta = WORKER_ROLES[w.role];
                 const xpNeed = workerXpRequiredForLevel(w.level);
                 const xpPct = w.level >= 20 ? 100 : Math.min(100, Math.round((w.xp / Math.max(1, xpNeed)) * 100));
-                const levelSpeedBonus = Math.min(3500, (w.level - 1) * 180);
-                const effectiveCooldownSec = (Math.max(4500, roleMeta.baseCooldownMs - levelSpeedBonus) / 1000).toFixed(1);
+                const currentCooldownMs = getWorkerActionCooldownMs(w.role, w.level, w.promoted);
+                const effectiveCooldownSec = (currentCooldownMs / 1000).toFixed(1);
+                const promotedCooldownSec = (getWorkerActionCooldownMs(w.role, w.level, true) / 1000).toFixed(1);
+                const promotedWage = getWorkerDailyWage(w.role, true);
                 const draftName = editingNames[w.id] ?? w.name;
 
                 return (
                   <div
                     key={w.id}
                     className={`p-4 rounded-xl border bg-white space-y-3 ${
-                      w.onStrike ? 'border-rose-400 ring-1 ring-rose-300' : 'border-[#d6c7ae]'
+                      w.onStrike
+                        ? 'border-rose-400 ring-1 ring-rose-300'
+                        : w.promoted
+                        ? 'border-amber-400 ring-1 ring-amber-200/80'
+                        : 'border-[#d6c7ae]'
                     }`}
                   >
                     <div className="flex flex-col sm:flex-row gap-4">
@@ -242,9 +271,21 @@ export const WorkersModal: React.FC<WorkersModalProps> = ({
                           <div>
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-display font-bold text-base">{w.name}</span>
-                              <span className="px-2 py-0.5 rounded bg-[#efe6d5] text-[#4a321f] text-[11px] font-semibold">
-                                {roleMeta.title}
+                              <span
+                                className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                                  w.promoted
+                                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                    : 'bg-[#efe6d5] text-[#4a321f]'
+                                }`}
+                              >
+                                {w.promoted ? `★ ${roleMeta.promotedTitle}` : roleMeta.title}
                               </span>
+                              {w.promoted && (
+                                <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[11px] font-bold inline-flex items-center gap-1">
+                                  <TrendingUp className="w-3 h-3" />
+                                  {isEn ? 'Promoted (+20% Speed)' : 'Befördert (+20 % Tempo)'}
+                                </span>
+                              )}
                               {w.onStrike ? (
                                 <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[11px] font-bold">
                                   Streik! ({w.unpaidWage} M offen)
@@ -260,7 +301,8 @@ export const WorkersModal: React.FC<WorkersModalProps> = ({
                               )}
                             </div>
                             <div className="text-xs text-[#5c4632] mt-0.5 font-mono-num">
-                              Tageslohn: {w.dailyWage} M (0:00 Uhr) · Tempo: alle {effectiveCooldownSec}s
+                              Tageslohn: {w.dailyWage} M (0:00 Uhr){w.promoted ? ' (+20 %)' : ''} · Tempo: alle{' '}
+                              {effectiveCooldownSec}s{w.promoted ? ' (+20 % schneller)' : ''}
                             </div>
                           </div>
 
@@ -326,7 +368,37 @@ export const WorkersModal: React.FC<WorkersModalProps> = ({
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!w.promoted && (
+                          <button
+                            disabled={!promotionUnlocked}
+                            onClick={() => onPromoteWorker(w.id)}
+                            title={
+                              promotionUnlocked
+                                ? `${effectiveCooldownSec}s → ${promotedCooldownSec}s · ${w.dailyWage} M → ${promotedWage} M/Tag`
+                                : isEn
+                                ? `Unlocks at Farm Level ${WORKER_PROMOTION_UNLOCK_LEVEL}`
+                                : `Verfügbar ab Hof-Level ${WORKER_PROMOTION_UNLOCK_LEVEL}`
+                            }
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-[#efe6d5] disabled:text-[#7c664e] disabled:border disabled:border-[#d6c7ae] text-white text-xs font-bold transition-colors"
+                          >
+                            {promotionUnlocked ? (
+                              <Award className="w-3.5 h-3.5" />
+                            ) : (
+                              <Lock className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {promotionUnlocked
+                                ? isEn
+                                  ? `Promote (${promotedCooldownSec}s · ${promotedWage} M/d)`
+                                  : `Befördern (+20 % Tempo: ${promotedCooldownSec}s · ${promotedWage} M/Tag)`
+                                : isEn
+                                ? `Promote at Lvl ${WORKER_PROMOTION_UNLOCK_LEVEL}`
+                                : `Befördern ab Lvl ${WORKER_PROMOTION_UNLOCK_LEVEL}`}
+                            </span>
+                          </button>
+                        )}
+
                         {(w.onStrike || w.unpaidWage > 0) && (
                           <button
                             disabled={gameState.coins < w.unpaidWage}

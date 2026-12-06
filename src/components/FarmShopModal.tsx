@@ -15,12 +15,17 @@ import {
   X,
 } from 'lucide-react';
 import { CATALOG, CATALOG_BY_ID } from '../data/catalog';
+import { getThemeParkMetrics } from '../data/themePark';
 import {
   getAlmanacBonuses,
   getHouseBonuses,
+  getMuseumBonuses,
   getPartnerBonuses,
   getShopTrendContext,
   SHOP_ARCHETYPE_META,
+  SHOP_EXPANDED_UNLOCK_LEVEL,
+  SHOP_MAX_BASE_VISITORS,
+  SHOP_MAX_EXPANDED_VISITORS,
 } from '../engine/gameLogic';
 import { GameState } from '../types/game';
 
@@ -48,6 +53,10 @@ export const FarmShopModal: React.FC<FarmShopModalProps> = ({
   const shop = gameState.farmShop;
   const houseBonuses = useMemo(() => getHouseBonuses(gameState.house), [gameState.house]);
   const almanacBonuses = useMemo(() => getAlmanacBonuses(gameState.almanac), [gameState.almanac]);
+  const baseMaxVisitors =
+    gameState.level >= SHOP_EXPANDED_UNLOCK_LEVEL ? SHOP_MAX_EXPANDED_VISITORS : SHOP_MAX_BASE_VISITORS;
+  const extraVisitorBonus =
+    getThemeParkMetrics(gameState.themePark).shopVisitorBonus + getMuseumBonuses(gameState.museum).extraShopVisitors;
   const partnerBonuses = useMemo(() => getPartnerBonuses(gameState.romance), [gameState.romance]);
   const trend = useMemo(
     () => getShopTrendContext(gameState.season, gameState.weather),
@@ -117,7 +126,7 @@ export const FarmShopModal: React.FC<FarmShopModalProps> = ({
             <div>
               <h2 className="font-display text-xl font-bold">Hofladen (Direktverkauf ab Hof)</h2>
               <p className="text-xs text-amber-200/90 mt-0.5">
-                Bis zu 50 Dorfbewohner täglich direkt aus ihren 30 Dorf-Häusern – mit variablen Mengen, gemischten Körben &amp; +15 % Direktbonus.
+                Bis zu {baseMaxVisitors} Dorfbewohner täglich direkt aus ihren 30 Dorf-Häusern – mit variablen Mengen, gemischten Körben &amp; +15 % Direktbonus.
               </p>
             </div>
           </div>
@@ -141,7 +150,12 @@ export const FarmShopModal: React.FC<FarmShopModalProps> = ({
               {shop.visitorsToday} / {shop.dailyTargetVisitors}
             </div>
             <div className="text-[10px] text-[#5c4632]">
-              Unterwegs: {shop.visitors.length} · max. 50/Tag
+              Unterwegs: {shop.visitors.length} · max. {baseMaxVisitors}/Tag
+              {extraVisitorBonus > 0
+                ? ` (+${extraVisitorBonus} Bonus)`
+                : gameState.level < SHOP_EXPANDED_UNLOCK_LEVEL
+                ? ` · ab Lvl ${SHOP_EXPANDED_UNLOCK_LEVEL}: ${SHOP_MAX_EXPANDED_VISITORS}`
+                : ''}
             </div>
           </div>
 

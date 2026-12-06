@@ -15,9 +15,16 @@ import {
   X,
 } from 'lucide-react';
 import { CATALOG, CATALOG_BY_ID, WATERING_CAN_TIERS } from '../data/catalog';
-import { getAlmanacBonuses, getHouseBonuses, getMarketCrashMult, getPartnerBonuses } from '../engine/gameLogic';
+import {
+  getAlmanacBonuses,
+  getHouseBonuses,
+  getMarketCrashMult,
+  getMuseumBonuses,
+  getPartnerBonuses,
+  getQualityPriceMult,
+} from '../engine/gameLogic';
 import { getItemDesc, getItemName, getItemProduceName, Language, t } from '../i18n/translations';
-import { CatalogItem, GameState, ItemCategory } from '../types/game';
+import { CatalogItem, GameState, HarvestQuality } from '../types/game';
 
 interface InventoryModalProps {
   gameState: GameState;
@@ -26,7 +33,7 @@ interface InventoryModalProps {
   onEquipPlaceable: (itemId: string) => void;
   onEquipFertilizer: () => void;
   onUseGrowthElixir: () => void;
-  onSellProduct: (itemId: string, qty: number) => void;
+  onSellProduct: (itemId: string, qty: number, quality?: HarvestQuality) => void;
   onSellAllProducts: () => void;
   onEatFeastDish: (itemId: string) => void;
   onOpenMarket: () => void;
@@ -58,6 +65,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   const houseBonuses = useMemo(() => getHouseBonuses(gameState.house), [gameState.house]);
   const almanacBonuses = useMemo(() => getAlmanacBonuses(gameState.almanac), [gameState.almanac]);
   const partnerBonuses = useMemo(() => getPartnerBonuses(gameState.romance), [gameState.romance]);
+  const museumBonuses = useMemo(() => getMuseumBonuses(gameState.museum), [gameState.museum]);
 
   const placeableEntries = useMemo(() => {
     return CATALOG.filter((item) => {
@@ -96,40 +104,66 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
 
   const productEntries = useMemo(() => {
     if (tab !== 'all' && tab !== 'products') return [];
-    return Object.entries(gameState.inventory)
-      .filter(([, qty]) => qty > 0)
-      .map(([id, qty]) => ({ item: CATALOG_BY_ID[id], qty }))
-      .filter((entry): entry is { item: CatalogItem; qty: number } => Boolean(entry.item))
-      .filter(({ item }) => {
-        if (!q) return true;
-        return (
-          item.produceName.toLowerCase().includes(q) ||
-          item.name.toLowerCase().includes(q)
-        );
+    const list: { item: CatalogItem; qty: number; quality: HarvestQuality }[] = [];
+    const pushMap = (bag: Record<string, number> | undefined, quality: HarvestQuality) => {
+      Object.entries(bag || {}).forEach(([id, qty]) => {
+        if (qty <= 0) return;
+        const item = CATALOG_BY_ID[id];
+        if (!item) return;
+        if (q) {
+          const pName = getItemProduceName(lang, item.id, item.produceName).toLowerCase();
+          const iName = getItemName(lang, item.id, item.name).toLowerCase();
+          const qWord = quality === 'giant' ? 'riesen giant' : quality === 'gold' ? 'gold' : '';
+          if (!pName.includes(q) && !iName.includes(q) && !qWord.includes(q)) return;
+        }
+        list.push({ item, qty, quality });
       });
-  }, [gameState.inventory, q, tab]);
+    };
+    pushMap(gameState.qualityInventory?.giant, 'giant');
+    pushMap(gameState.qualityInventory?.gold, 'gold');
+    pushMap(gameState.inventory, 'normal');
+    return list;
+  }, [gameState.inventory, gameState.qualityInventory, lang, q, tab]);
 
   const totalPlaceableCount =
     Object.values(gameState.seeds).reduce((a, b) => a + b, 0) +
     gameState.fertilizerCount +
     growthElixirCount +
     baitCount;
-  const totalProductCount = Object.values(gameState.inventory).reduce((a, b) => a + b, 0);
+  const totalProductCount =
+    Object.values(gameState.inventory).reduce((a, b) => a + b, 0) +
+    Object.values(gameState.qualityInventory?.gold || {}).reduce((a, b) => a + b, 0) +
+    Object.values(gameState.qualityInventory?.giant || {}).reduce((a, b) => a + b, 0);
 
-  const getSellPrice = (item: CatalogItem) => {
+  const getSellPrice = (item: CatalogItem, quality: HarvestQuality = 'normal') => {
     const hotMult = hotSet.has(item.id) ? 1.3 : 1;
     const crashMult = getMarketCrashMult(gameState, item.id);
+    const artisanMult = item.category === 'artisan' ? museumBonuses.artisanSellMult : 1;
     return Math.round(
-      item.sellPrice * hotMult * crashMult * houseBonuses.sellMult * almanacBonuses.sellMult * partnerBonuses.sellMult
+      item.sellPrice *
+        getQualityPriceMult(quality) *
+        hotMult *
+        crashMult *
+        houseBonuses.sellMult *
+        almanacBonuses.sellMult *
+        partnerBonuses.sellMult *
+        museumBonuses.sellMult *
+        artisanMult
     );
   };
 
-  const totalSellValue = Object.entries(gameState.inventory).reduce((sum, [id, qty]) => {
-    if (qty <= 0) return sum;
-    const item = CATALOG_BY_ID[id];
-    if (!item) return sum;
-    return sum + getSellPrice(item) * qty;
-  }, 0);
+  const sumBagValue = (bag: Record<string, number> | undefined, quality: HarvestQuality) =>
+    Object.entries(bag || {}).reduce((sum, [id, qty]) => {
+      if (qty <= 0) return sum;
+      const item = CATALOG_BY_ID[id];
+      if (!item) return sum;
+      return sum + getSellPrice(item, quality) * qty;
+    }, 0);
+
+  const totalSellValue =
+    sumBagValue(gameState.inventory, 'normal') +
+    sumBagValue(gameState.qualityInventory?.gold, 'gold') +
+    sumBagValue(gameState.qualityInventory?.giant, 'giant');
 
   const canTierMeta = WATERING_CAN_TIERS[gameState.wateringCanTier || 1];
   const equippedItem =
@@ -484,17 +518,23 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {productEntries.map(({ item, qty }) => {
-                    const price = getSellPrice(item);
+                  {productEntries.map(({ item, qty, quality }) => {
+                    const price = getSellPrice(item, quality);
                     const isHot = hotSet.has(item.id);
                     const isCrashed = crashedSet.has(item.id);
                     const produceName = getItemProduceName(lang, item.id, item.produceName);
 
                     return (
                       <div
-                        key={item.id}
-                        className={`p-3.5 rounded-xl border flex flex-col justify-between gap-2.5 ${
-                          isCrashed ? 'bg-rose-50/40 border-rose-300' : 'bg-[#fffdf8] border-[#d6c7ae]'
+                        key={`${item.id}_${quality}`}
+                        className={`p-3.5 rounded-xl border-2 flex flex-col justify-between gap-2.5 ${
+                          quality === 'giant'
+                            ? 'bg-orange-50/60 border-orange-400'
+                            : quality === 'gold'
+                            ? 'bg-amber-50/65 border-amber-400'
+                            : isCrashed
+                            ? 'bg-rose-50/40 border-rose-300'
+                            : 'bg-[#fffdf8] border-[#d6c7ae]'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -513,10 +553,20 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                               )}
                             </span>
                             <div className="min-w-0">
-                              <div className="font-display font-bold text-sm truncate">
-                                {produceName}
+                              <div className="font-display font-bold text-sm truncate flex items-center gap-1.5">
+                                <span className="truncate">{produceName}</span>
                               </div>
                               <div className="text-[11px] text-[#6e4a2e] flex flex-wrap items-center gap-1.5">
+                                {quality === 'giant' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-orange-600 text-white font-bold text-[10px]">
+                                    {lang === 'en' ? '✦ Giant (4×)' : '✦ Riesen (4×)'}
+                                  </span>
+                                )}
+                                {quality === 'gold' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white font-bold text-[10px]">
+                                    {lang === 'en' ? '★ Gold (2.5×)' : '★ Gold (2,5×)'}
+                                  </span>
+                                )}
                                 <span className="font-mono-num font-semibold">{price} {lang === 'en' ? 'C / ea.' : 'M / Stk.'}</span>
                                 {isHot && (
                                   <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
@@ -537,7 +587,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                         </div>
 
                         <div className="space-y-1.5 pt-1 border-t border-[#ece2d0]">
-                          {item.feastBuffMinutes && (
+                          {quality === 'normal' && item.feastBuffMinutes && (
                             <button
                               onClick={() => onEatFeastDish(item.id)}
                               className="w-full py-1.5 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
@@ -549,14 +599,14 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           )}
                           <div className="flex items-center gap-2">
                             <button
-                              onClick={() => onSellProduct(item.id, 1)}
+                              onClick={() => onSellProduct(item.id, 1, quality)}
                               className="flex-1 py-1.5 px-2 rounded-lg bg-[#efe6d5] hover:bg-[#e3d5be] text-[#2b2118] text-xs font-semibold transition-colors"
                             >
                               {lang === 'en' ? `Sell 1× (${price} C)` : `1× verkaufen (${price} M)`}
                             </button>
                             {qty > 1 && (
                               <button
-                                onClick={() => onSellProduct(item.id, qty)}
+                                onClick={() => onSellProduct(item.id, qty, quality)}
                                 className="flex-1 py-1.5 px-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors"
                               >
                                 {lang === 'en' ? `All (${price * qty} C)` : `Alle (${price * qty} M)`}

@@ -1610,6 +1610,58 @@ export const CATALOG: CatalogItem[] = [
     pixelColor: '#6366f1',
     accentColor: '#7dd3fc',
   },
+  {
+    id: 'station_clock',
+    name: 'Bahnhofsuhr Sonnental',
+    category: 'decoration',
+    description: 'Schmiedeeiserne Standuhr vom Güterbahnhof mit goldenem Zifferblatt (+28 Charme).',
+    seedCost: 900,
+    sellPrice: 450,
+    produceName: 'Bahnhofsuhr Sonnental',
+    growthMs: 0,
+    xpReward: 180,
+    unlockLevel: 5,
+    seasons: ['spring', 'summer', 'autumn', 'winter'],
+    isSpecialExclusive: true,
+    charmPoints: 28,
+    pixelColor: '#1e293b',
+    accentColor: '#facc15',
+  },
+  {
+    id: 'vintage_locomotive_decor',
+    name: 'Miniatur-Dampflok',
+    category: 'decoration',
+    description: 'Nostalgische Garten-Dampflok als Dankeschön für große Export-Lieferungen (+34 Charme).',
+    seedCost: 1400,
+    sellPrice: 700,
+    produceName: 'Miniatur-Dampflok',
+    growthMs: 0,
+    xpReward: 260,
+    unlockLevel: 5,
+    seasons: ['spring', 'summer', 'autumn', 'winter'],
+    isSpecialExclusive: true,
+    charmPoints: 34,
+    pixelColor: '#b91c1c',
+    accentColor: '#fbbf24',
+  },
+  {
+    id: 'museum_sun_globe',
+    name: 'Sonnental-Armillarsphäre',
+    category: 'decoration',
+    description: 'Prachtvolle Messing-Himmelskugel vom Dorf-Museum mit Wachstumsaura (+44 Charme).',
+    seedCost: 2200,
+    sellPrice: 1100,
+    produceName: 'Sonnental-Armillarsphäre',
+    growthMs: 0,
+    xpReward: 380,
+    unlockLevel: 1,
+    seasons: ['spring', 'summer', 'autumn', 'winter'],
+    isSpecialExclusive: true,
+    speedAuraRadius: 2,
+    charmPoints: 44,
+    pixelColor: '#d97706',
+    accentColor: '#fef08a',
+  },
 
   // === FISCHE (ANGELN AB LEVEL 15) ===
   {
@@ -3358,6 +3410,19 @@ export function generateSingleQuest(
         };
       },
     });
+
+    pool.push({
+      kind: 'museum_donate',
+      build: () => ({
+        title: 'Ausstellungsstück fürs Museum',
+        description: 'Stifte 1 Exponat (Relikt, Fisch, Spezialität oder Gold-Ernte) im Dorf-Museum.',
+        kind: 'museum_donate',
+        target: 1,
+        rewardCoins: 240 + scale * 38,
+        rewardXp: 160 + scale * 26,
+        rewardFertilizer: 1,
+      }),
+    });
   }
 
   if (playerLevel >= 5) {
@@ -3371,6 +3436,19 @@ export function generateSingleQuest(
         rewardCoins: 240 + scale * 42,
         rewardXp: 165 + scale * 28,
         rewardFertilizer: 2,
+      }),
+    });
+
+    pool.push({
+      kind: 'train_export',
+      build: () => ({
+        title: 'Fracht für den Güterzug',
+        description: 'Verlade 1 Frachtkiste am Dorf-Bahnhof in den Güterzug.',
+        kind: 'train_export',
+        target: 1,
+        rewardCoins: 210 + scale * 36,
+        rewardXp: 145 + scale * 24,
+        rewardFertilizer: 1,
       }),
     });
   }
@@ -4342,6 +4420,7 @@ export const QUEST_MILESTONES: QuestMilestoneDef[] = [
 ];
 
 export const WORKERS_UNLOCK_LEVEL = 18;
+export const WORKER_PROMOTION_UNLOCK_LEVEL = 199;
 export const WORKER_WORK_START_MIN = 6 * 60; // 06:00 Uhr
 export const WORKER_WORK_END_MIN = 22 * 60; // 22:00 Uhr
 
@@ -4359,6 +4438,7 @@ export function workerXpRequiredForLevel(level: number): number {
 export interface WorkerRoleMeta {
   role: WorkerRole;
   title: string;
+  promotedTitle: string;
   subtitle: string;
   dailyWage: number;
   baseCooldownMs: number;
@@ -4371,6 +4451,7 @@ export const WORKER_ROLES: Record<WorkerRole, WorkerRoleMeta> = {
   allrounder: {
     role: 'allrounder',
     title: 'Allrounder (Hofhelfer)',
+    promotedTitle: 'Chef-Allrounder',
     subtitle: 'Gießt Beete, erntet Pflanzen/Pilze & versorgt Tiere flexibel.',
     dailyWage: 210,
     baseCooldownMs: 13500,
@@ -4381,6 +4462,7 @@ export const WORKER_ROLES: Record<WorkerRole, WorkerRoleMeta> = {
   gardener: {
     role: 'gardener',
     title: 'Feld-Gärtner',
+    promotedTitle: 'Meister-Gärtner',
     subtitle: 'Arbeitet besonders flott auf Äckern: Gießen, Ernten, Aufräumen & optionales Nachsäen.',
     dailyWage: 260,
     baseCooldownMs: 9000,
@@ -4391,6 +4473,7 @@ export const WORKER_ROLES: Record<WorkerRole, WorkerRoleMeta> = {
   rancher: {
     role: 'rancher',
     title: 'Tierpfleger',
+    promotedTitle: 'Ober-Tierpfleger',
     subtitle: 'Spezialist für alle Tiere (auch in eingezäunten Gehegen) mit flinker Produktabholung.',
     dailyWage: 275,
     baseCooldownMs: 9000,
@@ -4399,6 +4482,18 @@ export const WORKER_ROLES: Record<WorkerRole, WorkerRoleMeta> = {
     hatColor: '#78350f',
   },
 };
+
+export function getWorkerActionCooldownMs(role: WorkerRole, workerLevel: number, promoted?: boolean): number {
+  const roleMeta = WORKER_ROLES[role];
+  const levelSpeedBonus = Math.min(3500, Math.max(0, workerLevel - 1) * 180);
+  const baseCooldownMs = Math.max(4500, roleMeta.baseCooldownMs - levelSpeedBonus);
+  return promoted ? Math.round(baseCooldownMs * 0.8) : baseCooldownMs;
+}
+
+export function getWorkerDailyWage(role: WorkerRole, promoted?: boolean): number {
+  const baseWage = WORKER_ROLES[role].dailyWage;
+  return promoted ? Math.round(baseWage * 1.2) : baseWage;
+}
 
 export const WORKER_NAMES = [
   'Hannes',

@@ -46,6 +46,12 @@ import {
   THEME_PARK_UNLOCK_LEVEL,
 } from '../data/themePark';
 import {
+  MUSEUM_BOUNDS,
+  MUSEUM_EXHIBITS,
+  TRAIN_STATION_BOUNDS,
+  TRAIN_UNLOCK_LEVEL,
+} from '../data/museumAndTrain';
+import {
   drawFarmhouse,
   drawFarmShop,
   drawFishingCast,
@@ -165,6 +171,8 @@ interface FarmCanvasProps {
   onThemeParkClick: () => void;
   onVillageFireClick: () => void;
   onMineClick: () => void;
+  onMuseumClick: () => void;
+  onTrainStationClick: () => void;
   onFlyAgaricInteract: (x: number, y: number) => void;
 }
 
@@ -202,6 +210,8 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
   onThemeParkClick,
   onVillageFireClick,
   onMineClick,
+  onMuseumClick,
+  onTrainStationClick,
   onFlyAgaricInteract,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -321,6 +331,23 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
         hoverWorld.fxExact <= THEME_PARK_BOUNDS.x + THEME_PARK_BOUNDS.width &&
         hoverWorld.fyExact >= THEME_PARK_BOUNDS.y &&
         hoverWorld.fyExact <= THEME_PARK_BOUNDS.y + THEME_PARK_BOUNDS.height;
+      const hoverMuseumNow =
+        hoverWorld !== null &&
+        hoverWorld.fxExact >= MUSEUM_BOUNDS.x &&
+        hoverWorld.fxExact <= MUSEUM_BOUNDS.x + MUSEUM_BOUNDS.width &&
+        hoverWorld.fyExact >= MUSEUM_BOUNDS.y &&
+        hoverWorld.fyExact <= MUSEUM_BOUNDS.y + MUSEUM_BOUNDS.height;
+      const hoverTrainStationNow =
+        hoverWorld !== null &&
+        ((hoverWorld.fxExact >= TRAIN_STATION_BOUNDS.x - 0.15 &&
+          hoverWorld.fxExact <= TRAIN_STATION_BOUNDS.x + TRAIN_STATION_BOUNDS.width + 0.35 &&
+          hoverWorld.fyExact >= TRAIN_STATION_BOUNDS.y - 0.15 &&
+          hoverWorld.fyExact <= TRAIN_STATION_BOUNDS.y + TRAIN_STATION_BOUNDS.height + 0.25) ||
+          (Boolean(gameState.trainStation?.active) &&
+            hoverWorld.fxExact >= 16.3 &&
+            hoverWorld.fxExact <= 23.0 &&
+            hoverWorld.fyExact >= 24.4 &&
+            hoverWorld.fyExact <= 25.7));
       drawNorthernVillage(
         ctx,
         tilePx,
@@ -383,7 +410,12 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
         hoverThemeParkNow,
         highGraphics,
         gameState.weather,
-        shadowSpec
+        shadowSpec,
+        gameState.museum,
+        gameState.trainStation,
+        hoverMuseumNow,
+        hoverTrainStationNow,
+        gameState.level
       );
 
       // Highlight hovered river tile when Angel tool is active
@@ -1384,6 +1416,33 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
       return;
     }
 
+    // Clicking the Dorf-Museum opens MuseumModal!
+    if (
+      wpos.fxExact >= MUSEUM_BOUNDS.x &&
+      wpos.fxExact <= MUSEUM_BOUNDS.x + MUSEUM_BOUNDS.width &&
+      wpos.fyExact >= MUSEUM_BOUNDS.y &&
+      wpos.fyExact <= MUSEUM_BOUNDS.y + MUSEUM_BOUNDS.height
+    ) {
+      onMuseumClick();
+      return;
+    }
+
+    // Clicking the Dorf-Bahnhof or parked train opens TrainStationModal!
+    if (
+      (wpos.fxExact >= TRAIN_STATION_BOUNDS.x - 0.15 &&
+        wpos.fxExact <= TRAIN_STATION_BOUNDS.x + TRAIN_STATION_BOUNDS.width + 0.35 &&
+        wpos.fyExact >= TRAIN_STATION_BOUNDS.y - 0.15 &&
+        wpos.fyExact <= TRAIN_STATION_BOUNDS.y + TRAIN_STATION_BOUNDS.height + 0.25) ||
+      (Boolean(gameState.trainStation?.active) &&
+        wpos.fxExact >= 16.3 &&
+        wpos.fxExact <= 23.0 &&
+        wpos.fyExact >= 24.4 &&
+        wpos.fyExact <= 25.7)
+    ) {
+      onTrainStationClick();
+      return;
+    }
+
     // Clicking Wandering Merchant Bruno at the bridge opens MerchantModal!
     if (gameState.merchant?.active && wpos.wx >= 12 && wpos.wx <= 13 && wpos.wy >= 24 && wpos.wy <= 25) {
       onMerchantClick();
@@ -1586,6 +1645,23 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
     hoverWorld.fxExact <= THEME_PARK_BOUNDS.x + THEME_PARK_BOUNDS.width &&
     hoverWorld.fyExact >= THEME_PARK_BOUNDS.y &&
     hoverWorld.fyExact <= THEME_PARK_BOUNDS.y + THEME_PARK_BOUNDS.height;
+  const isHoverMuseum =
+    hoverWorld !== null &&
+    hoverWorld.fxExact >= MUSEUM_BOUNDS.x &&
+    hoverWorld.fxExact <= MUSEUM_BOUNDS.x + MUSEUM_BOUNDS.width &&
+    hoverWorld.fyExact >= MUSEUM_BOUNDS.y &&
+    hoverWorld.fyExact <= MUSEUM_BOUNDS.y + MUSEUM_BOUNDS.height;
+  const isHoverTrainStation =
+    hoverWorld !== null &&
+    ((hoverWorld.fxExact >= TRAIN_STATION_BOUNDS.x - 0.15 &&
+      hoverWorld.fxExact <= TRAIN_STATION_BOUNDS.x + TRAIN_STATION_BOUNDS.width + 0.35 &&
+      hoverWorld.fyExact >= TRAIN_STATION_BOUNDS.y - 0.15 &&
+      hoverWorld.fyExact <= TRAIN_STATION_BOUNDS.y + TRAIN_STATION_BOUNDS.height + 0.25) ||
+      (Boolean(gameState.trainStation?.active) &&
+        hoverWorld.fxExact >= 16.3 &&
+        hoverWorld.fxExact <= 23.0 &&
+        hoverWorld.fyExact >= 24.4 &&
+        hoverWorld.fyExact <= 25.7));
   const hoveredVillageNpc: VillageAmbientNpc | null =
     hoverWorld && (hoverWorld.wy < 0.5 || hoverWorld.fxExact < -0.5) && villageLifeRef.current
       ? villageLifeRef.current.npcs.find(
@@ -1678,7 +1754,7 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
       </div>
 
       {/* Contextual Inspector */}
-      {showTimers && (isHoverHouse || isHoverMailbox || isHoverShop || isHoverVillageBoard || isHoverMine || isHoverMerchant || isHoverEastRiver || hoveredBusiness || isHoverThemePark || hoveredVillageHouse || hoveredVillageNpc || isHoverFireTruck || hoveredWorker || hoveredTileData) && (
+      {showTimers && (isHoverHouse || isHoverMailbox || isHoverShop || isHoverVillageBoard || isHoverMine || isHoverMuseum || isHoverTrainStation || isHoverMerchant || isHoverEastRiver || hoveredBusiness || isHoverThemePark || hoveredVillageHouse || hoveredVillageNpc || isHoverFireTruck || hoveredWorker || hoveredTileData) && (
         <div className="pointer-events-none absolute left-4 bottom-24 z-10 bg-[#faf6ee]/95 border-2 border-[#6e4a2e] rounded-lg px-3.5 py-2.5 shadow-lg text-[#2b2118] max-w-xs space-y-2">
           {hoveredWorker && (
             <div className="text-xs border-b border-[#d6c7ae] pb-1.5 space-y-0.5">
@@ -1698,8 +1774,16 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
                   {hoveredWorker.onStrike ? 'Streik!' : !isWorkHoursNow ? 'Nachtruhe' : 'Arbeitet'}
                 </span>
               </div>
-              <div className="text-[#5c4632]">
-                {WORKER_ROLES[hoveredWorker.role].title} · {hoveredWorker.lastActionText}
+              <div className="text-[#5c4632] flex items-center gap-1.5 flex-wrap">
+                {hoveredWorker.promoted && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">
+                    ★ {WORKER_ROLES[hoveredWorker.role].promotedTitle}
+                  </span>
+                )}
+                <span>
+                  {!hoveredWorker.promoted && `${WORKER_ROLES[hoveredWorker.role].title} · `}
+                  {hoveredWorker.lastActionText}
+                </span>
               </div>
               <div className="text-[11px] text-[#6e4a2e] font-semibold">Rechtsklick: Personal verwalten</div>
             </div>
@@ -1727,6 +1811,42 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
               <div className="text-[11px] text-sky-800 font-semibold">
                 Erze abbauen, Relikte entdecken &amp; Sprinkler schmieden · Klicken!
               </div>
+            </div>
+          ) : isHoverMuseum ? (
+            <div className="text-xs space-y-1">
+              <div className="font-display font-bold text-sm text-[#4a321f]">
+                Dorf-Museum &amp; Ausstellungshalle
+              </div>
+              <div className="text-[#5c4632] font-mono-num">
+                Ausstellungsstücke: <strong>{(gameState.museum?.donatedIds || []).length}/{MUSEUM_EXHIBITS.length}</strong>
+              </div>
+              <div className="text-[11px] text-amber-800 font-semibold">
+                Relikte, Fische, Gold-Ernten &amp; Handwerk stiften · Permanente Hof-Boni!
+              </div>
+            </div>
+          ) : isHoverTrainStation ? (
+            <div className="text-xs space-y-1">
+              <div className="font-display font-bold text-sm text-[#4a321f]">
+                Dorf-Bahnhof &amp; Güterzug-Export
+              </div>
+              {gameState.level < TRAIN_UNLOCK_LEVEL ? (
+                <div className="text-amber-900 font-semibold">
+                  Güterverkehr wird ab Hof-Level {TRAIN_UNLOCK_LEVEL} freigeschaltet.
+                </div>
+              ) : gameState.trainStation?.active ? (
+                <>
+                  <div className="text-emerald-800 font-semibold font-mono-num">
+                    Güterzug am Gleis! Kisten: {(gameState.trainStation.crates || []).filter((c) => c.loaded).length}/3 · Abfahrt in {formatDurationMs(gameState.trainStation.remainingMs)}
+                  </div>
+                  <div className="text-[11px] text-[#5c4632]">
+                    Kisten beladen &amp; Export-Bonus-Truhe sichern · Klicken!
+                  </div>
+                </>
+              ) : (
+                <div className="text-[#5c4632] font-mono-num">
+                  Nächster Güterzug trifft ein in {formatDurationMs(gameState.trainStation?.cooldownMs ?? 0)} · Klicken!
+                </div>
+              )}
             </div>
           ) : hoveredVillageNpc ? (
             <div className="text-xs space-y-1">
@@ -1951,6 +2071,19 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
                     : 'Deko'}
                 </span>
               </div>
+              {hoveredEntity.ready && hoveredEntity.quality && hoveredEntity.quality !== 'normal' && (
+                <div
+                  className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded ${
+                    hoveredEntity.quality === 'giant'
+                      ? 'bg-orange-100 text-orange-800 border border-orange-300'
+                      : 'bg-amber-100 text-amber-800 border border-amber-300'
+                  }`}
+                >
+                  {hoveredEntity.quality === 'giant'
+                    ? '✦ Riesen-Ernte (4× Wert & XP!)'
+                    : '★ Gold-Ernte (2,5× Wert & XP!)'}
+                </div>
+              )}
               <div className="text-[#5c4632] flex flex-wrap gap-x-2">
                 {hoveredEntity.withered ? (
                   <span className="text-rose-800">
