@@ -36,6 +36,7 @@ export default function App() {
       hasSave={bootInfo.hasSave}
       avatar={avatar}
       selectedPet={selectedPet}
+      settings={settings}
       onSelectPet={setSelectedPet}
       onContinue={() =>
         setBootConfig({

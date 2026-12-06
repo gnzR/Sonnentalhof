@@ -579,6 +579,7 @@ export interface ActionBurst {
 export interface GameSettings {
   resolution: ResolutionPreset;
   graphicsQuality?: GraphicsQuality;
+  language?: 'de' | 'en';
   masterVolume: number;
   musicVolume: number;
   sfxVolume: number;

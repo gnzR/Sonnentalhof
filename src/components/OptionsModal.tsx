@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { MIDI_TRACKS } from '../audio/midiEngine';
 import { APP_DEVELOPER, APP_VERSION_LABEL, DEFAULT_SETTINGS } from '../data/catalog';
+import { t } from '../i18n/translations';
 import { GameSettings, GraphicsQuality, KeybindSettings, ResolutionPreset } from '../types/game';
 import { isDesktopClient } from '../utils/runtimeEnv';
 import { DesktopDownloadsCard } from './DesktopDownloadsCard';
@@ -30,20 +31,20 @@ interface OptionsModalProps {
   onResetGame: () => void;
 }
 
-const KEYBIND_LABELS: { key: keyof KeybindSettings; label: string }[] = [
-  { key: 'toolHand', label: 'Werkzeug: Ernten / Hand' },
-  { key: 'toolHoe', label: 'Werkzeug: Acker anlegen' },
-  { key: 'toolWater', label: 'Werkzeug: Gießen' },
-  { key: 'toolFertilize', label: 'Werkzeug: Düngen' },
-  { key: 'toolPlant', label: 'Werkzeug: Säen' },
-  { key: 'toolBuild', label: 'Werkzeug: Bau (Deko)' },
-  { key: 'toolRemove', label: 'Werkzeug: Räumen' },
-  { key: 'openMarket', label: 'Bauernmarkt öffnen' },
-  { key: 'openNeighbors', label: 'Nachbarschaft öffnen' },
-  { key: 'openEvents', label: 'Saison-Event öffnen' },
-  { key: 'openAvatar', label: 'Avatar-Generator öffnen' },
-  { key: 'openOptions', label: 'Optionen öffnen' },
-  { key: 'toggleMusic', label: 'Musik An / Aus' },
+const KEYBIND_LABELS: { key: keyof KeybindSettings; labelDe: string; labelEn: string }[] = [
+  { key: 'toolHand', labelDe: 'Werkzeug: Ernten / Hand', labelEn: 'Tool: Harvest / Hand' },
+  { key: 'toolHoe', labelDe: 'Werkzeug: Acker anlegen', labelEn: 'Tool: Till Soil' },
+  { key: 'toolWater', labelDe: 'Werkzeug: Gießen', labelEn: 'Tool: Water' },
+  { key: 'toolFertilize', labelDe: 'Werkzeug: Düngen', labelEn: 'Tool: Fertilize' },
+  { key: 'toolPlant', labelDe: 'Werkzeug: Säen', labelEn: 'Tool: Plant Seed' },
+  { key: 'toolBuild', labelDe: 'Werkzeug: Bau (Deko)', labelEn: 'Tool: Build (Decor)' },
+  { key: 'toolRemove', labelDe: 'Werkzeug: Räumen', labelEn: 'Tool: Clear / Remove' },
+  { key: 'openMarket', labelDe: 'Bauernmarkt öffnen', labelEn: 'Open Farm Market' },
+  { key: 'openNeighbors', labelDe: 'Nachbarschaft öffnen', labelEn: 'Open Neighbors' },
+  { key: 'openEvents', labelDe: 'Saison-Event öffnen', labelEn: 'Open Seasonal Event' },
+  { key: 'openAvatar', labelDe: 'Avatar-Generator öffnen', labelEn: 'Open Avatar Studio' },
+  { key: 'openOptions', labelDe: 'Optionen öffnen', labelEn: 'Open Options' },
+  { key: 'toggleMusic', labelDe: 'Musik An / Aus', labelEn: 'Toggle Music On/Off' },
 ];
 
 export const OptionsModal: React.FC<OptionsModalProps> = ({
@@ -63,6 +64,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
   const [saveFileName, setSaveFileName] = useState(defaultSaveName);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const desktopClient = isDesktopClient();
+  const lang = settings.language ?? 'de';
 
   const handleKeyCapture = (e: React.KeyboardEvent, keyName: keyof KeybindSettings) => {
     e.preventDefault();
@@ -101,12 +103,12 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 bg-[#4a321f] text-[#faf6ee]">
           <div>
-            <h2 className="font-display text-xl font-bold">Optionen & Einstellungen</h2>
+            <h2 className="font-display text-xl font-bold">{t(lang, 'optionsTitle')}</h2>
             <p className="text-xs text-amber-200/90 mt-0.5">
-              Auflösung, ruhige MIDI-Hintergrundmusik, Tastatur-Shortcuts & lokaler Spielstand
+              {t(lang, 'optionsSubtitle')}
             </p>
           </div>
-          <button onClick={onClose} className="p-2 rounded-lg hover:bg-white/10" aria-label="Optionen schließen">
+          <button onClick={onClose} className="p-2 rounded-lg hover:bg-white/10" aria-label={t(lang, 'close')}>
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -120,7 +122,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             }`}
           >
             <Monitor className="w-4 h-4" />
-            <span>Auflösung & Grafik</span>
+            <span>{t(lang, 'displayAndGraphics')}</span>
           </button>
           <button
             onClick={() => setTab('audio')}
@@ -129,7 +131,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             }`}
           >
             <Volume2 className="w-4 h-4" />
-            <span>Sound & Musik</span>
+            <span>{t(lang, 'soundAndMusic')}</span>
           </button>
           <button
             onClick={() => setTab('controls')}
@@ -138,7 +140,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             }`}
           >
             <Keyboard className="w-4 h-4" />
-            <span>Tastatur-Shortcuts</span>
+            <span>{t(lang, 'keyboardShortcuts')}</span>
           </button>
           <button
             onClick={() => setTab('save')}
@@ -147,7 +149,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             }`}
           >
             <Save className="w-4 h-4" />
-            <span>{desktopClient ? 'Speicherstand' : 'Speicherstand & Desktop'}</span>
+            <span>{t(lang, 'saveAndDesktop')}</span>
           </button>
           <button
             onClick={() => setTab('info')}
@@ -156,7 +158,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             }`}
           >
             <Info className="w-4 h-4" />
-            <span>Info</span>
+            <span>{t(lang, 'info')}</span>
           </button>
         </div>
 
@@ -165,9 +167,9 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
           {tab === 'display' && (
             <div className="space-y-5">
               <div>
-                <h3 className="font-display font-bold text-base mb-1">Render-Auflösung (Pixel-Art-Skalierung)</h3>
+                <h3 className="font-display font-bold text-base mb-1">{t(lang, 'resolutionHeading')}</h3>
                 <p className="text-xs text-[#5c4632] mb-3">
-                  Wähle die interne Pixel-Canvas-Auflösung passend zu deinem Monitor (Windows 10/11 oder CachyOS).
+                  {t(lang, 'resolutionDesc')}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {(
@@ -199,22 +201,22 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
               </div>
 
               <div>
-                <h3 className="font-display font-bold text-base mb-1">Grafik-Qualität (Licht, Schatten &amp; Details)</h3>
+                <h3 className="font-display font-bold text-base mb-1">{t(lang, 'graphicsQuality')}</h3>
                 <p className="text-xs text-[#5c4632] mb-3">
-                  Wähle zwischen dem ressourcenschonenden Klassik-Modus oder dem erweiterten Grafik-Profil mit Echtzeit-Schatten und Effekten.
+                  {t(lang, 'graphicsQualityDesc')}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {(
                     [
                       {
                         id: 'standard',
-                        title: 'Standard (Klassisch)',
-                        desc: 'Ohne dynamische Schatten, Nacht-Lichtmaske & Zusatzpartikel — maximal ressourcenschonend.',
+                        title: t(lang, 'qualityStandard'),
+                        desc: t(lang, 'qualityStandardDesc'),
                       },
                       {
                         id: 'high',
-                        title: 'Hoch (Empfohlen)',
-                        desc: 'Echtzeit-Bodenschatten, weiche Bodenübergänge, Nacht-Lichtkegel, Wind- & Aktions-Partikel.',
+                        title: t(lang, 'qualityHigh'),
+                        desc: t(lang, 'qualityHighDesc'),
                       },
                     ] as { id: GraphicsQuality; title: string; desc: string }[]
                   ).map((opt) => {
@@ -239,10 +241,43 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                 </div>
               </div>
 
+              <div>
+                <h3 className="font-display font-bold text-base mb-1">{t(lang, 'languageHeading')}</h3>
+                <p className="text-xs text-[#5c4632] mb-3">
+                  {t(lang, 'languageDesc')}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {(
+                    [
+                      { id: 'de', title: t(lang, 'langDe'), desc: 'Sonnental Hof auf Deutsch' },
+                      { id: 'en', title: t(lang, 'langEn'), desc: 'Sonnental Farm in English (US)' },
+                    ] as { id: 'de' | 'en'; title: string; desc: string }[]
+                  ).map((opt) => {
+                    const active = (settings.language ?? 'de') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        onClick={() => onUpdateSettings({ ...settings, language: opt.id })}
+                        className={`p-4 rounded-xl border text-left transition-colors ${
+                          active
+                            ? 'bg-emerald-700 text-white border-emerald-900'
+                            : 'bg-white text-[#2b2118] border-[#d6c7ae] hover:bg-[#f2eadb]'
+                        }`}
+                      >
+                        <div className="font-display font-bold text-base">{opt.title}</div>
+                        <div className={`text-xs mt-1 ${active ? 'text-emerald-100' : 'text-[#5c4632]'}`}>
+                          {opt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="p-4 rounded-xl bg-white border border-[#d6c7ae] space-y-3">
-                <h4 className="font-display font-bold text-sm">Anzeige-Hilfen</h4>
+                <h4 className="font-display font-bold text-sm">{t(lang, 'displayHelpers')}</h4>
                 <label className="flex items-center justify-between text-sm cursor-pointer">
-                  <span>Rasterlinien auf freigeschalteten Feldern anzeigen</span>
+                  <span>{t(lang, 'showGrid')}</span>
                   <input
                     type="checkbox"
                     checked={settings.showGrid}
@@ -251,7 +286,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                   />
                 </label>
                 <label className="flex items-center justify-between text-sm cursor-pointer">
-                  <span>Feld-Info & Restzeit beim Überfahren einblenden</span>
+                  <span>{t(lang, 'showTimers')}</span>
                   <input
                     type="checkbox"
                     checked={settings.showTimers}
@@ -267,7 +302,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <div className="space-y-6">
               <div className="p-4 rounded-xl bg-white border border-[#d6c7ae] space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display font-bold text-base">Lautstärke-Regler</h3>
+                  <h3 className="font-display font-bold text-base">{t(lang, 'soundSliders')}</h3>
                   <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
                     <input
                       type="checkbox"
@@ -275,13 +310,13 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                       onChange={(e) => onUpdateSettings({ ...settings, muted: e.target.checked })}
                       className="w-4 h-4 accent-rose-700"
                     />
-                    Alles stummschalten
+                    {t(lang, 'muteAll')}
                   </label>
                 </div>
 
                 <label className="block text-xs font-semibold">
                   <div className="flex justify-between mb-1">
-                    <span>Gesamtlautstärke</span>
+                    <span>{t(lang, 'masterVol')}</span>
                     <span className="font-mono-num">{Math.round(settings.masterVolume * 100)}%</span>
                   </div>
                   <input
@@ -297,7 +332,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
 
                 <label className="block text-xs font-semibold">
                   <div className="flex justify-between mb-1">
-                    <span>Hintergrundmusik (MIDI-Synthesizer)</span>
+                    <span>{t(lang, 'musicVol')}</span>
                     <span className="font-mono-num">{Math.round(settings.musicVolume * 100)}%</span>
                   </div>
                   <input
@@ -313,7 +348,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
 
                 <label className="block text-xs font-semibold">
                   <div className="flex justify-between mb-1">
-                    <span>Soundeffekte (Ernte, Wasser, Münzen)</span>
+                    <span>{t(lang, 'sfxVol')}</span>
                     <span className="font-mono-num">{Math.round(settings.sfxVolume * 100)}%</span>
                   </div>
                   <input
@@ -330,12 +365,12 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
 
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display font-bold text-base">Ruhige MIDI-Titelauswahl ({MIDI_TRACKS.length} Stücke)</h3>
+                  <h3 className="font-display font-bold text-base">{t(lang, 'midiTracksTitle', { count: MIDI_TRACKS.length })}</h3>
                   <button
                     onClick={() => onUpdateSettings({ ...settings, musicPlaying: !settings.musicPlaying })}
                     className="px-3 py-1.5 rounded-lg bg-[#4a321f] text-white text-xs font-semibold"
                   >
-                    {settings.musicPlaying ? 'Musik pausieren' : 'Musik starten'}
+                    {settings.musicPlaying ? t(lang, 'musicPause') : t(lang, 'musicStart')}
                   </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -380,28 +415,29 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="font-display font-bold text-base">Tastatur-Shortcuts anpassen</h3>
+                  <h3 className="font-display font-bold text-base">{t(lang, 'controlsCustom')}</h3>
                   <p className="text-xs text-[#5c4632]">
-                    Klicke auf eine Taste und drücke die gewünschte neue Taste. Bewegung der Figur: WASD oder Pfeiltasten.
+                    {t(lang, 'controlsDesc')}
                   </p>
                 </div>
                 <button
                   onClick={() => onUpdateSettings({ ...settings, keybinds: DEFAULT_SETTINGS.keybinds })}
                   className="px-3 py-1.5 rounded-lg bg-[#efe6d5] hover:bg-[#e2d3ba] text-xs font-semibold"
                 >
-                  Standard wiederherstellen
+                  {t(lang, 'defaultRestore')}
                 </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {KEYBIND_LABELS.map(({ key, label }) => {
+                {KEYBIND_LABELS.map(({ key, labelDe, labelEn }) => {
                   const isListening = listeningKey === key;
+                  const labelText = lang === 'en' ? labelEn : labelDe;
                   return (
                     <div
                       key={key}
                       className="flex items-center justify-between p-3 rounded-xl bg-white border border-[#d6c7ae]"
                     >
-                      <span className="text-xs font-semibold">{label}</span>
+                      <span className="text-xs font-semibold">{labelText}</span>
                       <button
                         onClick={() => setListeningKey(key)}
                         onKeyDown={(e) => isListening && handleKeyCapture(e, key)}
@@ -411,7 +447,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                             : 'bg-[#efe6d5] text-[#2b2118] hover:bg-[#e2d3ba]'
                         }`}
                       >
-                        {isListening ? 'Taste...' : settings.keybinds[key]}
+                        {isListening ? (lang === 'en' ? 'Key...' : 'Taste...') : settings.keybinds[key]}
                       </button>
                     </div>
                   );
@@ -424,19 +460,19 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
             <div className="space-y-5">
               <div className="p-4 rounded-xl bg-white border border-[#d6c7ae] space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-display font-bold text-base">Lokaler Spielstand (100% Offline)</h3>
+                  <h3 className="font-display font-bold text-base">{t(lang, 'saveGameTitle')}</h3>
                   <span className="text-xs font-mono-num text-[#5c4632]">
-                    Auto-Save: alle 15 Min.
-                    {lastSavedAt ? ` · Zuletzt: ${new Date(lastSavedAt).toLocaleTimeString('de-DE')}` : ''}
+                    Auto-Save: 15 min
+                    {lastSavedAt ? ` · ${lang === 'en' ? 'Last' : 'Zuletzt'}: ${new Date(lastSavedAt).toLocaleTimeString('de-DE')}` : ''}
                   </span>
                 </div>
                 <p className="text-xs text-[#5c4632] leading-relaxed">
-                  Dein Spielfortschritt wird automatisch alle 15 Minuten (und beim Beenden) lokal gespeichert. Zusätzlich kannst du jederzeit einen Spielstand unter beliebigem Dateinamen als <code>.json</code> sichern oder andere Savegames laden.
+                  {t(lang, 'saveGameDesc')}
                 </p>
 
                 <div className="p-3 rounded-xl bg-[#faf6ee] border border-[#d6c7ae] space-y-2.5">
                   <label className="block text-xs font-semibold">
-                    Dateiname zum Speichern (ohne .json)
+                    {t(lang, 'saveFileName')}
                     <div className="mt-1.5 flex flex-wrap gap-2">
                       <input
                         type="text"
@@ -451,7 +487,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                         className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4a321f] hover:bg-[#3a2617] text-white text-xs font-semibold whitespace-nowrap"
                       >
                         <Download className="w-4 h-4" />
-                        <span>Savegame speichern (.json)</span>
+                        <span>{t(lang, 'saveFileBtn')}</span>
                       </button>
                     </div>
                   </label>
@@ -463,7 +499,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                     className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
                   >
                     <Save className="w-4 h-4" />
-                    <span>Sofort lokal zwischenspeichern</span>
+                    <span>{t(lang, 'saveQuick')}</span>
                   </button>
 
                   <button
@@ -471,7 +507,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                     className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#efe6d5] hover:bg-[#e2d3ba] text-[#2b2118] text-xs font-semibold"
                   >
                     <Upload className="w-4 h-4" />
-                    <span>Anderes Savegame laden (.json)</span>
+                    <span>{t(lang, 'saveLoad')}</span>
                   </button>
                   <input
                     ref={fileInputRef}
@@ -495,8 +531,8 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
 
               <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="font-display font-bold text-sm text-rose-900">Neuen Hof beginnen</div>
-                  <div className="text-xs text-rose-800">Löscht den aktuellen lokalen Spielstand unwiderruflich.</div>
+                  <div className="font-display font-bold text-sm text-rose-900">{t(lang, 'resetFarmTitle')}</div>
+                  <div className="text-xs text-rose-800">{t(lang, 'resetFarmDesc')}</div>
                 </div>
                 {!confirmReset ? (
                   <button
@@ -504,7 +540,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                     className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold"
                   >
                     <RotateCcw className="w-4 h-4" />
-                    <span>Spielstand zurücksetzen</span>
+                    <span>{t(lang, 'resetBtn')}</span>
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
@@ -512,7 +548,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                       onClick={() => setConfirmReset(false)}
                       className="px-3 py-2 rounded-lg bg-white border border-rose-300 text-xs font-semibold"
                     >
-                      Abbrechen
+                      {t(lang, 'cancel')}
                     </button>
                     <button
                       onClick={() => {
@@ -521,7 +557,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                       }}
                       className="px-4 py-2 rounded-lg bg-rose-700 text-white text-xs font-semibold"
                     >
-                      Ja, neu starten
+                      {t(lang, 'confirmResetBtn')}
                     </button>
                   </div>
                 )}
@@ -535,7 +571,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                   <div>
                     <h3 className="font-display font-bold text-lg text-[#2b2118]">Sonnental Hof</h3>
                     <p className="text-xs text-[#5c4632]">
-                      Gemütlicher 2D-Pixel-Bauernhof · Komplett offline spielbar
+                      {t(lang, 'subtitle')} · 100% Offline
                     </p>
                   </div>
                   <span className="px-3 py-1 rounded-lg bg-emerald-700 text-white font-mono-num text-xs font-bold">
@@ -545,13 +581,13 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                   <div className="p-3.5 rounded-xl bg-[#faf6ee] border border-[#d6c7ae]">
-                    <div className="text-xs text-[#6e4a2e] font-semibold">Entwickler</div>
+                    <div className="text-xs text-[#6e4a2e] font-semibold">{t(lang, 'developer')}</div>
                     <div className="font-display font-bold text-base text-[#2b2118] mt-0.5">
                       {APP_DEVELOPER}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-[#faf6ee] border border-[#d6c7ae]">
-                    <div className="text-xs text-[#6e4a2e] font-semibold">Versionsnummer</div>
+                    <div className="text-xs text-[#6e4a2e] font-semibold">{t(lang, 'versionNum')}</div>
                     <div className="font-display font-bold text-base text-[#2b2118] mt-0.5">
                       {APP_VERSION_LABEL}
                     </div>
@@ -559,7 +595,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-[#f5efe3] border border-[#d6c7ae] text-xs text-[#5c4632] space-y-1.5 leading-relaxed">
-                  <div className="font-display font-bold text-[#2b2118]">Neu in {APP_VERSION_LABEL}:</div>
+                  <div className="font-display font-bold text-[#2b2118]">{t(lang, 'newInVersion', { version: APP_VERSION_LABEL })}</div>
                   <ul className="list-disc pl-4 space-y-1">
                     <li>Nördliches <strong>Sonnental-Dorf</strong> (30 unterschiedliche Wohnhäuser mit je 2–3 Bewohnern) samt <strong>Schwarzem Brett am Dorfplatz</strong> (+48 % Lieferbonus &amp; Ruf) sowie Wegenetz zum <strong>Hofladen</strong> mit bis zu 50 täglichen Besuchern.</li>
                     <li><strong>Alte Waldmine &amp; Kristallhöhle</strong> am westlichen Talrand: 6 Erze, 6 Höhlen-Relikte, Spitzhacken-Upgrades und Kristallschmiede für <strong>Kupfer-/Mondstein-Sprinkler</strong> &amp; Leuchtdeko.</li>

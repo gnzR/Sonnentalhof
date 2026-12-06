@@ -10,14 +10,17 @@ import {
   Package,
   ShoppingBag,
   Sparkles,
+  Store,
   X,
 } from 'lucide-react';
 import { CATALOG_BY_ID, CRAFT_RECIPES, CRAFT_STATIONS, GRID_SIZE } from '../data/catalog';
 import { formatDurationMs } from '../engine/gameLogic';
+import { getItemDesc, getItemName, getItemProduceName, Language } from '../i18n/translations';
 import { CraftStationId, GameState } from '../types/game';
 
 interface CraftModalProps {
   gameState: GameState;
+  lang?: Language;
   initialStationId?: CraftStationId;
   onClose: () => void;
   onStartCraft: (recipeId: string) => void;
@@ -27,6 +30,7 @@ interface CraftModalProps {
 
 export const CraftModal: React.FC<CraftModalProps> = ({
   gameState,
+  lang = 'de',
   initialStationId,
   onClose,
   onStartCraft,
@@ -254,13 +258,16 @@ export const CraftModal: React.FC<CraftModalProps> = ({
                   return {
                     ...ing,
                     owned,
-                    name: meta?.produceName || ing.itemId,
+                    name: getItemProduceName(lang, ing.itemId, meta?.produceName || ing.itemId),
                     color: meta?.pixelColor || '#94a3b8',
                     ok: owned >= ing.qty,
                   };
                 });
                 const hasAllIngredients = ingredientStatus.every((i) => i.ok);
                 const canCraft = levelOk && slotFree && hasAllIngredients;
+                const shopStock = gameState.farmShop?.stock?.[recipe.outputItemId] || 0;
+                const outName = getItemName(lang, outItem.id, outItem.name);
+                const outDesc = getItemDesc(lang, outItem.id, outItem.description);
 
                 return (
                   <div
@@ -284,7 +291,7 @@ export const CraftModal: React.FC<CraftModalProps> = ({
                             />
                           </div>
                           <div className="min-w-0">
-                            <div className="font-display font-bold text-sm truncate">{outItem.name}</div>
+                            <div className="font-display font-bold text-sm truncate">{outName}</div>
                             <div className="text-[11px] text-[#6e4a2e] font-mono-num flex items-center gap-2">
                               <span className="inline-flex items-center gap-1">
                                 <Coins className="w-3 h-3 text-amber-600" />
@@ -295,9 +302,27 @@ export const CraftModal: React.FC<CraftModalProps> = ({
                             </div>
                           </div>
                         </div>
+
+                        <div
+                          title={
+                            lang === 'en'
+                              ? `Currently in Farm Shop shelf: ${shopStock}`
+                              : `Aktuell im Hofladen-Regal: ${shopStock} Stück`
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-mono-num font-bold shrink-0 ${
+                            shopStock > 0
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                              : 'bg-[#f6efe2] border-[#d6c7ae] text-[#6e4a2e]'
+                          }`}
+                        >
+                          <Store className="w-3 h-3 shrink-0" />
+                          <span>
+                            {lang === 'en' ? 'Shop' : 'Hofladen'}: {shopStock}×
+                          </span>
+                        </div>
                       </div>
 
-                      <p className="text-xs text-[#5c4632] leading-snug">{outItem.description}</p>
+                      <p className="text-xs text-[#5c4632] leading-snug">{outDesc}</p>
 
                       {outItem.feastBuffMinutes && (
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
@@ -365,7 +390,7 @@ export const CraftModal: React.FC<CraftModalProps> = ({
                               ? `Alle ${placedCount} Station(en) belegt`
                               : !hasAllIngredients
                               ? 'Zutaten fehlen noch'
-                              : `${outItem.name} herstellen`}
+                              : `${outName} ${lang === 'en' ? 'craft' : 'herstellen'}`}
                           </span>
                         </button>
                       )}

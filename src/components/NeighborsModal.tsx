@@ -21,11 +21,13 @@ import {
   ROMANCE_UNLOCK_LEVEL,
 } from '../data/romance';
 import { getNeighborRequestStepMeta, getPartnerBonuses } from '../engine/gameLogic';
+import { getCandidateText, getItemName, Language, t } from '../i18n/translations';
 import { GameState, NeighborNPC, RomanceDateId } from '../types/game';
 import { PixelAvatarCanvas } from './PixelAvatarCanvas';
 
 interface NeighborsModalProps {
   gameState: GameState;
+  lang?: Language;
   initialTab?: 'neighbors' | 'romance';
   onClose: () => void;
   onHelpNeighbor: (neighborId: string) => void;
@@ -111,6 +113,7 @@ function NeighborFarmPreview({ npc }: { npc: NeighborNPC }) {
 
 export const NeighborsModal: React.FC<NeighborsModalProps> = ({
   gameState,
+  lang = 'de',
   initialTab = 'neighbors',
   onClose,
   onHelpNeighbor,
@@ -759,26 +762,29 @@ export const NeighborsModal: React.FC<NeighborsModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {ROMANCE_CANDIDATES.map((cand) => (
-                    <div
-                      key={cand.id}
-                      className="p-3.5 rounded-xl bg-white border border-[#d6c7ae] flex items-start gap-3"
-                    >
-                      <div className="rounded-lg overflow-hidden border border-black/20 shrink-0">
-                        <PixelAvatarCanvas avatar={cand.avatar} size={50} />
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <div className="font-display font-bold text-sm truncate">{cand.name}</div>
-                        <div className="text-[11px] text-[#6e4a2e]">
-                          {cand.role} · {cand.originLabel}
+                  {ROMANCE_CANDIDATES.map((cand) => {
+                    const cText = getCandidateText(lang, cand.id, cand);
+                    return (
+                      <div
+                        key={cand.id}
+                        className="p-3.5 rounded-xl bg-white border border-[#d6c7ae] flex items-start gap-3"
+                      >
+                        <div className="rounded-lg overflow-hidden border border-black/20 shrink-0">
+                          <PixelAvatarCanvas avatar={cand.avatar} size={50} />
                         </div>
-                        <p className="text-xs text-[#4a321f] leading-snug">{cand.bio}</p>
-                        <div className="text-[11px] font-semibold text-emerald-800">
-                          {cand.partnerPerkTitle}: +{cand.shopTipBonusPct}% Hofladen · +{cand.sellPriceBonusPct}% Verkauf · +{cand.xpBonusPct}% XP
+                        <div className="min-w-0 space-y-1">
+                          <div className="font-display font-bold text-sm truncate">{cText.name}</div>
+                          <div className="text-[11px] text-[#6e4a2e]">
+                            {cText.role} · {cText.originLabel}
+                          </div>
+                          <p className="text-xs text-[#4a321f] leading-snug">{cText.bio}</p>
+                          <div className="text-[11px] font-semibold text-emerald-800">
+                            {cText.partnerPerkTitle}: +{cand.shopTipBonusPct}% {lang === 'en' ? 'Shop Tips' : 'Hofladen'} · +{cand.sellPriceBonusPct}% {lang === 'en' ? 'Sales' : 'Verkauf'} · +{cand.xpBonusPct}% XP
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             )}

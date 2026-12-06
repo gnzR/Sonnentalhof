@@ -1,9 +1,10 @@
 import React from 'react';
 import { APP_DEVELOPER, APP_VERSION_LABEL, PET_CATALOG } from '../data/appMeta';
-import { AvatarConfig, PetType } from '../types/game';
+import { t } from '../i18n/translations';
+import { AvatarConfig, GameSettings, PetType } from '../types/game';
 import { isDesktopClient } from '../utils/runtimeEnv';
-import { PixelAvatarCanvas } from './PixelAvatarCanvas';
 import { DesktopDownloadsCard } from './DesktopDownloadsCard';
+import { PixelAvatarCanvas } from './PixelAvatarCanvas';
 
 const IconSprout: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
@@ -51,6 +52,7 @@ interface TitleScreenProps {
   hasSave: boolean;
   avatar: AvatarConfig;
   selectedPet: PetType;
+  settings?: GameSettings;
   onSelectPet: (pet: PetType) => void;
   onContinue: () => void;
   onNewGame: () => void;
@@ -62,12 +64,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   hasSave,
   avatar,
   selectedPet,
+  settings,
   onSelectPet,
   onContinue,
   onNewGame,
   onRandomizeAvatar,
   onOpenOptions,
 }) => {
+  const lang = settings?.language ?? 'de';
+
   return (
     <div className="h-screen w-full bg-[#243d1d] flex items-center justify-center p-4 sm:p-6 relative overflow-y-auto overflow-x-hidden">
       <div
@@ -83,13 +88,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <IconSprout className="w-7 h-7 text-emerald-400" />
-              <h1 className="font-display text-3xl font-extrabold tracking-tight">Sonnental Hof</h1>
+              <h1 className="font-display text-3xl font-extrabold tracking-tight">{t(lang, 'appTitle')}</h1>
               <span className="px-2 py-0.5 rounded-md bg-emerald-700 text-emerald-50 font-mono-num text-xs font-bold">
                 {APP_VERSION_LABEL}
               </span>
             </div>
             <p className="text-sm text-amber-200/90 mt-0.5">
-              2D-Pixel-Bauernhof · Level 1–249 · 4-Etagen-Bauernhaus · Hofladen · von {APP_DEVELOPER}
+              {t(lang, 'subtitle')} · Level 1–249 · {APP_DEVELOPER}
             </p>
           </div>
           <button
@@ -97,7 +102,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#6e4a2e] hover:bg-[#7d5535] text-xs font-semibold transition-colors"
           >
             <IconSettings className="w-4 h-4" />
-            <span>Optionen</span>
+            <span>{t(lang, 'options')}</span>
           </button>
         </div>
 
@@ -116,21 +121,22 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#efe6d5] hover:bg-[#e2d3ba] text-xs font-semibold transition-colors"
               >
                 <IconDices className="w-3.5 h-3.5" />
-                <span>Zufalls-Avatar</span>
+                <span>{t(lang, 'randomAvatar')}</span>
               </button>
             )}
           </div>
 
           <div className="space-y-4">
-            <div className="text-sm text-[#4a321f] leading-relaxed">
-              Lege Felder im Sonnental an, baue dein <strong>Bauernhaus auf bis zu 4 Etagen</strong> aus, züchte Pflanzen, Pilze und Tiere und ziehe mit der rechten Maustaste frei über die Weltkarte.
-            </div>
+            <div
+              className="text-sm text-[#4a321f] leading-relaxed"
+              dangerouslySetInnerHTML={{ __html: t(lang, 'heroIntro') }}
+            />
 
             {/* Pet Selection for New Farm */}
             <div className="space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-display font-bold text-[#4a321f]">
                 <IconPawPrint className="w-4 h-4 text-amber-700" />
-                <span>Wähle deinen tierischen Hof-Helfer (levelbar):</span>
+                <span>{t(lang, 'selectPetLabel')}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {(Object.keys(PET_CATALOG) as PetType[]).map((pt) => {
@@ -164,13 +170,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     className="flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-display font-bold text-base shadow-md transition-colors"
                   >
                     <IconPlay className="w-5 h-5" />
-                    <span>Hof fortsetzen</span>
+                    <span>{t(lang, 'continueFarm')}</span>
                   </button>
                   <button
                     onClick={onNewGame}
                     className="px-4 py-3 rounded-xl bg-[#efe6d5] hover:bg-[#e2d3ba] text-[#4a321f] text-xs font-semibold transition-colors"
                   >
-                    Neuen Hof mit {PET_CATALOG[selectedPet].title} starten
+                    {t(lang, 'startFarmWith', { pet: PET_CATALOG[selectedPet].title })}
                   </button>
                 </>
               ) : (
@@ -179,13 +185,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   className="flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-display font-bold text-base shadow-md transition-colors"
                 >
                   <IconPlay className="w-5 h-5" />
-                  <span>Spiel starten</span>
+                  <span>{t(lang, 'startFarm')}</span>
                 </button>
               )}
             </div>
 
             <p className="text-[11px] text-[#6e4a2e]">
-              {APP_VERSION_LABEL} · Entwickler: {APP_DEVELOPER} · 11 ruhige MIDI-Stücke · Level 1–249 · 100 % lokal gespeichert
+              {t(lang, 'footerInfo', { version: APP_VERSION_LABEL, dev: APP_DEVELOPER })}
             </p>
 
             {!isDesktopClient() && <DesktopDownloadsCard compact />}

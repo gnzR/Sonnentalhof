@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { Check, Coins, Droplets, Lock, MapPin, Package, ShoppingBag, Sparkles, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { CATALOG, CATALOG_BY_ID, SEASON_LABELS, WATERING_CAN_TIERS } from '../data/catalog';
 import { EXPANSION_COSTS, formatDurationMs, getAlmanacBonuses, getHouseBonuses, getMarketCrashMult, getPartnerBonuses } from '../engine/gameLogic';
+import { getItemDesc, getItemName, getItemProduceName, Language, t } from '../i18n/translations';
 import { GameState, ItemCategory } from '../types/game';
 
 interface MarketModalProps {
   gameState: GameState;
+  lang?: Language;
   onClose: () => void;
   onSellItem: (itemId: string, qty: number) => void;
   onSellAll: () => void;
@@ -18,6 +20,7 @@ interface MarketModalProps {
 
 export const MarketModal: React.FC<MarketModalProps> = ({
   gameState,
+  lang = 'de',
   onClose,
   onSellItem,
   onSellAll,
@@ -437,14 +440,14 @@ export const MarketModal: React.FC<MarketModalProps> = ({
                         />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
-                            <h4 className="font-display font-bold text-sm truncate">{item.name}</h4>
+                            <h4 className="font-display font-bold text-sm truncate">{getItemName(lang, item.id, item.name)}</h4>
                             {ownedSeeds > 0 && (
                               <span className="font-mono-num text-xs font-semibold text-emerald-800 whitespace-nowrap">
-                                Vorrat: {ownedSeeds}
+                                {lang === 'en' ? 'In bag:' : 'Vorrat:'} {ownedSeeds}
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-[#5c4632] mt-1 leading-relaxed">{item.description}</p>
+                          <p className="text-xs text-[#5c4632] mt-1 leading-relaxed">{getItemDesc(lang, item.id, item.description)}</p>
                           <div className="text-[11px] text-[#6e4a2e] font-mono-num mt-2 flex flex-wrap gap-x-2 gap-y-0.5">
                             {item.growthMs > 0 && <span>Dauer: {formatDurationMs(item.growthMs)}</span>}
                             {item.category !== 'decoration' && <span>· Verkauf: {item.sellPrice} M</span>}

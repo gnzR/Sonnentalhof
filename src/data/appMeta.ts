@@ -55,6 +55,7 @@ export const PET_CATALOG: Record<PetType, PetCatalogEntry> = {
 export const DEFAULT_SETTINGS: GameSettings = {
   resolution: '1080p',
   graphicsQuality: 'high',
+  language: 'de',
   masterVolume: 0.75,
   musicVolume: 0.45,
   sfxVolume: 0.7,

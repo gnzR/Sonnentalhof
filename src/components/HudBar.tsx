@@ -58,6 +58,7 @@ import {
 import { ROMANCE_CANDIDATE_BY_ID } from '../data/romance';
 import { THEME_PARK_ATTRACTIONS, THEME_PARK_UNLOCK_LEVEL } from '../data/themePark';
 import { VILLAGE_BUSINESS_UNLOCK_LEVEL, VILLAGE_BUSINESSES } from '../data/village';
+import { getItemName, t } from '../i18n/translations';
 import {
   formatDurationMs,
   formatIngameTime,
@@ -240,61 +241,62 @@ export const HudBar: React.FC<HudBarProps> = ({
   const marriageReady =
     gameState.romance?.status === 'crush' && (gameState.romance?.affection || 0) >= 100;
   const romanceAlertCount = (pendingRomanceSpark ? 1 : 0) + (marriageReady ? 1 : 0);
+  const lang = settings.language ?? 'de';
 
   const tools: { id: ToolType; label: string; keyHint: string; icon: React.ReactNode; locked?: boolean; tooltip?: string }[] = [
     {
       id: 'hand',
-      label: 'Ernten',
+      label: t(lang, 'tools.hand'),
       keyHint: settings.keybinds.toolHand,
       icon: <PixelToolIcon tool="hand" />,
     },
     {
       id: 'hoe',
-      label: 'Acker',
+      label: t(lang, 'tools.hoe'),
       keyHint: settings.keybinds.toolHoe,
       icon: <PixelToolIcon tool="hoe" />,
     },
     {
       id: 'water',
-      label: 'Gießen',
+      label: t(lang, 'tools.water'),
       keyHint: settings.keybinds.toolWater,
       icon: <PixelToolIcon tool="water" wateringCanTier={gameState.wateringCanTier || 1} />,
       tooltip: `Gießkanne (${canTierMeta.reachLabel})`,
     },
     {
       id: 'fertilize',
-      label: `Dünger (${gameState.fertilizerCount})`,
+      label: `${t(lang, 'tools.fertilize')} (${gameState.fertilizerCount})`,
       keyHint: settings.keybinds.toolFertilize,
       icon: <PixelToolIcon tool="fertilize" />,
     },
     {
       id: 'plant',
-      label: 'Säen',
+      label: t(lang, 'tools.plant'),
       keyHint: settings.keybinds.toolPlant,
       icon: <PixelToolIcon tool="plant" seedColor={selectedSeedColor} />,
     },
     {
       id: 'build',
-      label: 'Bau',
+      label: t(lang, 'tools.build'),
       keyHint: settings.keybinds.toolBuild || '9',
       icon: <PixelToolIcon tool="build" />,
     },
     {
       id: 'move',
-      label: 'Bewegen',
+      label: t(lang, 'tools.move'),
       keyHint: '8',
       icon: <PixelToolIcon tool="move" />,
       tooltip: 'Dekoobjekt auf dem Hof anklicken und direkt auf ein freies Feld verschieben [8]',
     },
     {
       id: 'remove',
-      label: 'Räumen',
+      label: t(lang, 'tools.remove'),
       keyHint: settings.keybinds.toolRemove,
       icon: <PixelToolIcon tool="remove" />,
     },
     {
       id: 'fishing',
-      label: fishingUnlocked ? 'Angel' : `Angel (${FISHING_UNLOCK_LEVEL})`,
+      label: fishingUnlocked ? t(lang, 'tools.fishing') : `${t(lang, 'tools.fishing')} (${FISHING_UNLOCK_LEVEL})`,
       keyHint: '7',
       icon: fishingUnlocked ? <PixelToolIcon tool="fishing" /> : <Lock className="w-3.5 h-3.5" />,
       locked: !fishingUnlocked,
@@ -353,10 +355,10 @@ export const HudBar: React.FC<HudBarProps> = ({
         <div className="pointer-events-auto flex items-center gap-3 bg-[#faf6ee]/95 border-2 border-[#6e4a2e] rounded-xl px-3.5 py-2 shadow-lg text-xs text-[#2b2118]">
           <div className="flex items-center gap-1.5 whitespace-nowrap">
             <Calendar className="w-4 h-4 text-[#6e4a2e] shrink-0" />
-            <span className="font-display font-bold">{SEASON_LABELS[gameState.season]}</span>
+            <span className="font-display font-bold">{t(lang, 'seasons.' + gameState.season)}</span>
             <span className="text-[#8f7758]" aria-hidden="true">·</span>
             <span className="font-mono-num font-semibold">
-              Tag {gameState.day} ({dayInSeason}/{DAYS_PER_SEASON})
+              {t(lang, 'dayLabel')} {gameState.day} ({dayInSeason}/{DAYS_PER_SEASON})
             </span>
             <span className="text-[#8f7758]" aria-hidden="true">·</span>
             <span className="font-mono-num font-bold text-[#4a321f]" title="1 Ingame-Tag = 2 Stunden Echtzeit">
@@ -578,7 +580,7 @@ export const HudBar: React.FC<HudBarProps> = ({
                       className="w-3 h-3 rounded-xs shrink-0 border border-black/20"
                       style={{ backgroundColor: item.pixelColor }}
                     />
-                    <span>{item.name}</span>
+                    <span>{getItemName(lang, item.id, item.name)}</span>
                     <span className="font-mono-num opacity-80">×{count}</span>
                   </button>
                 );
@@ -590,7 +592,7 @@ export const HudBar: React.FC<HudBarProps> = ({
               title="Alle Saatgut-Vorräte im Inventar ansehen [I]"
             >
               <Backpack className="w-3.5 h-3.5 text-[#6e4a2e]" />
-              <span>Inventar [I]</span>
+              <span>{t(lang, 'inventory')} [I]</span>
             </button>
           </div>
         )}
@@ -599,12 +601,12 @@ export const HudBar: React.FC<HudBarProps> = ({
           <div className="pointer-events-auto flex items-center gap-1.5 bg-[#faf6ee]/95 border-2 border-[#6e4a2e] rounded-xl px-2.5 py-2 shadow-lg max-w-[95vw] overflow-x-auto">
             {buildableDecorItems.length === 0 ? (
               <div className="flex items-center gap-3 px-2 text-xs text-[#5c4632]">
-                <span>Keine Deko oder Tiere im Bauvorrat.</span>
+                <span>{lang === 'en' ? 'No decor or animals in build inventory.' : 'Keine Deko oder Tiere im Bauvorrat.'}</span>
                 <button
                   onClick={() => onOpenModal('market')}
                   className="px-3 py-1 rounded-lg bg-amber-600 text-white font-semibold hover:bg-amber-700 whitespace-nowrap"
                 >
-                  Deko & Tiere auf dem Markt kaufen
+                  {lang === 'en' ? 'Buy decor & animals at the market' : 'Deko & Tiere auf dem Markt kaufen'}
                 </button>
               </div>
             ) : (
@@ -625,7 +627,7 @@ export const HudBar: React.FC<HudBarProps> = ({
                       className="w-3 h-3 rounded-xs shrink-0 border border-black/20"
                       style={{ backgroundColor: item.pixelColor }}
                     />
-                    <span>{item.name}</span>
+                    <span>{getItemName(lang, item.id, item.name)}</span>
                     <span className="font-mono-num opacity-80">×{count}</span>
                   </button>
                 );

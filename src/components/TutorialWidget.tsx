@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { BookOpen, CheckCircle2, ChevronDown, ChevronUp, Gift, ScrollText } from 'lucide-react';
 import { TUTORIAL_STEPS } from '../data/catalog';
 import { isTutorialFinished } from '../engine/gameLogic';
+import { getQuestText, getTutorialStep, Language, t } from '../i18n/translations';
 import { GameState } from '../types/game';
 
 interface TutorialWidgetProps {
   gameState: GameState;
+  lang?: Language;
   onClaimStep: (stepIndex: number) => void;
   onDismiss: () => void;
   onOpenQuests: () => void;
@@ -14,6 +16,7 @@ interface TutorialWidgetProps {
 
 export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
   gameState,
+  lang = 'de',
   onClaimStep,
   onDismiss,
   onOpenQuests,
@@ -32,6 +35,8 @@ export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
     const pct = Math.min(100, Math.round((featured.progress / Math.max(1, featured.target)) * 100));
     const ready = featured.progress >= featured.target;
 
+    const featuredText = getQuestText(lang, featured);
+
     return (
       <aside className="fixed top-20 left-3 z-20 w-72 bg-[#faf6ee]/95 border-2 border-[#6e4a2e] rounded-xl shadow-lg text-[#2b2118] overflow-hidden">
         <div className="flex items-center justify-between px-3 py-2 bg-[#4a321f] text-[#faf6ee]">
@@ -40,10 +45,10 @@ export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
             className="flex items-center gap-1.5 text-xs font-display font-bold hover:text-amber-200 transition-colors"
           >
             <ScrollText className="w-3.5 h-3.5 text-amber-300" />
-            <span>Aktive Quests ({gameState.quests.active.length})</span>
+            <span>{t(lang, 'activeQuestsCount', { count: gameState.quests.active.length })}</span>
             {readyCount > 0 && (
               <span className="font-mono-num bg-emerald-600 text-white px-1.5 py-0.5 rounded text-[10px]">
-                {readyCount} fertig
+                {readyCount} {t(lang, 'ready')}
               </span>
             )}
           </button>
@@ -59,12 +64,12 @@ export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
         {!collapsed && (
           <div className="p-3 space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <div className="font-display font-bold text-sm truncate">{featured.title}</div>
+              <div className="font-display font-bold text-sm truncate">{featuredText.title}</div>
               <span className="font-mono-num text-[11px] font-semibold text-[#6e4a2e] whitespace-nowrap">
                 {featured.progress}/{featured.target}
               </span>
             </div>
-            <p className="text-[#4a321f] leading-relaxed">{featured.description}</p>
+            <p className="text-[#4a321f] leading-relaxed">{featuredText.description}</p>
             <div className="h-2 bg-[#e8decb] rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-300 ${ready ? 'bg-emerald-600' : 'bg-amber-600'}`}
@@ -78,14 +83,14 @@ export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
                   className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold transition-colors"
                 >
                   <Gift className="w-3.5 h-3.5" />
-                  <span>Abholen (+{featured.rewardCoins} M)</span>
+                  <span>{t(lang, 'claim')} (+{featured.rewardCoins} M)</span>
                 </button>
               ) : (
                 <button
                   onClick={onOpenQuests}
                   className="flex-1 py-1.5 rounded-lg bg-[#efe6d5] hover:bg-[#e2d3ba] text-[#2b2118] font-semibold transition-colors"
                 >
-                  Alle {gameState.quests.active.length} Quests ansehen
+                  {t(lang, 'viewAllQuests', { count: gameState.quests.active.length })}
                 </button>
               )}
             </div>
@@ -99,6 +104,8 @@ export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
   const nextStep =
     TUTORIAL_STEPS.find((s) => !gameState.tutorial.completedSteps.includes(s.stepIndex)) ||
     TUTORIAL_STEPS[0];
+
+  const stepText = getTutorialStep(lang, nextStep.stepIndex, nextStep.title, nextStep.instruction);
 
   // Check if step condition is fulfilled
   const isStepReady = (() => {
@@ -124,7 +131,7 @@ export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
       <div className="flex items-center justify-between px-3 py-2 bg-[#4a321f] text-[#faf6ee]">
         <div className="flex items-center gap-1.5 text-xs font-display font-bold">
           <BookOpen className="w-3.5 h-3.5 text-amber-300" />
-          <span>Hof-Leitfaden (Lvl 1–5)</span>
+          <span>{t(lang, 'tutorialHeader')}</span>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -141,15 +148,15 @@ export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
         <div className="p-3 space-y-2.5 text-xs">
           <div className="flex items-center justify-between font-mono-num text-[11px] text-[#6e4a2e]">
             <span>
-              Schritt {nextStep.stepIndex + 1} von {TUTORIAL_STEPS.length}
+              {t(lang, 'stepOf', { step: nextStep.stepIndex + 1, total: TUTORIAL_STEPS.length })}
             </span>
             <span>
               +{nextStep.rewardCoins} M · +{nextStep.rewardXp} XP
             </span>
           </div>
 
-          <div className="font-display font-bold text-sm">{nextStep.title}</div>
-          <p className="text-[#4a321f] leading-relaxed">{nextStep.instruction}</p>
+          <div className="font-display font-bold text-sm">{stepText.title}</div>
+          <p className="text-[#4a321f] leading-relaxed">{stepText.instruction}</p>
 
           <div className="flex items-center justify-between gap-2 pt-1">
             {isStepReady ? (
@@ -158,12 +165,12 @@ export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
                 className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold transition-colors"
               >
                 <Gift className="w-3.5 h-3.5" />
-                <span>Belohnung abholen</span>
+                <span>{t(lang, 'claimReward')}</span>
               </button>
             ) : (
               <div className="flex items-center gap-1.5 text-[#6e4a2e] font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5 opacity-60" />
-                <span>Aufgabe aktiv...</span>
+                <span>{t(lang, 'objectiveActive')}</span>
               </div>
             )}
 
@@ -171,7 +178,7 @@ export const TutorialWidget: React.FC<TutorialWidgetProps> = ({
               onClick={onDismiss}
               className="px-2 py-1.5 rounded text-[11px] text-[#7c664e] hover:text-[#2b2118]"
             >
-              Ausblenden
+              {t(lang, 'hide')}
             </button>
           </div>
         </div>

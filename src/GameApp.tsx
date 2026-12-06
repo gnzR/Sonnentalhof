@@ -3803,6 +3803,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       {/* Lvl 1-5 Tutorial Guide Widget / Post-Tutorial Quest Tracker */}
       <TutorialWidget
         gameState={gameState}
+        lang={settings.language ?? 'de'}
         onClaimStep={handleClaimTutorialStep}
         onDismiss={() => setGameState((s) => ({ ...s, tutorial: { ...s.tutorial, dismissed: true } }))}
         onOpenQuests={() => setActiveModal('quests')}
@@ -4065,6 +4066,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       {activeModal === 'inventory' && (
         <InventoryModal
           gameState={gameState}
+          lang={settings.language ?? 'de'}
           onClose={() => setActiveModal('none')}
           onEquipPlaceable={(itemId) => {
             const item = CATALOG_BY_ID[itemId];
@@ -4105,6 +4107,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       {activeModal === 'market' && (
         <MarketModal
           gameState={gameState}
+          lang={settings.language ?? 'de'}
           onClose={() => setActiveModal('none')}
           onSellItem={handleSellItem}
           onSellAll={handleSellAll}
@@ -4119,6 +4122,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       {activeModal === 'craft' && (
         <CraftModal
           gameState={gameState}
+          lang={settings.language ?? 'de'}
           initialStationId={craftModalStation}
           onClose={() => setActiveModal('none')}
           onStartCraft={handleStartCraft}
@@ -4160,6 +4164,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       {activeModal === 'quests' && (
         <QuestsModal
           gameState={gameState}
+          lang={settings.language ?? 'de'}
           onClose={() => setActiveModal('none')}
           onClaimQuest={handleClaimQuest}
           onRerollQuest={handleRerollQuest}
@@ -4211,6 +4216,7 @@ export default function GameApp({ initialBoot }: { initialBoot?: InitialBootConf
       {activeModal === 'neighbors' && (
         <NeighborsModal
           gameState={gameState}
+          lang={settings.language ?? 'de'}
           initialTab={neighborsInitialTab}
           onClose={() => setActiveModal('none')}
           onHelpNeighbor={handleHelpNeighbor}

@@ -12,10 +12,12 @@ import {
 } from 'lucide-react';
 import { CATALOG_BY_ID, QUEST_MILESTONES } from '../data/catalog';
 import { getMilestoneProgress, getReadyMilestonesCount, isTutorialFinished } from '../engine/gameLogic';
+import { getItemName, getMilestoneText, getQuestText, Language, t } from '../i18n/translations';
 import { GameState } from '../types/game';
 
 interface QuestsModalProps {
   gameState: GameState;
+  lang?: Language;
   onClose: () => void;
   onClaimQuest: (questId: string) => void;
   onRerollQuest: (questId: string) => void;
@@ -24,6 +26,7 @@ interface QuestsModalProps {
 
 export const QuestsModal: React.FC<QuestsModalProps> = ({
   gameState,
+  lang = 'de',
   onClose,
   onClaimQuest,
   onRerollQuest,
@@ -88,9 +91,13 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
           <div className="flex items-center gap-2.5">
             <ScrollText className="w-5 h-5 text-amber-300" />
             <div>
-              <h2 className="font-display text-xl font-bold">Hof-Quests &amp; Kapitel</h2>
+              <h2 className="font-display text-xl font-bold">{t(lang, 'questsModalHeader')}</h2>
               <p className="text-xs text-amber-200/90 mt-0.5 font-mono-num">
-                Abgeschlossene Aufträge: {gameState.quests.completedTotal} · Kapitel: {claimedSet.size}/{QUEST_MILESTONES.length}
+                {t(lang, 'questsModalSub', {
+                  completed: gameState.quests.completedTotal,
+                  claimed: claimedSet.size,
+                  total: QUEST_MILESTONES.length,
+                })}
               </p>
             </div>
           </div>
@@ -114,7 +121,7 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
             }`}
           >
             <ScrollText className="w-3.5 h-3.5" />
-            <span>Laufende Aufträge</span>
+            <span>{t(lang, 'activeOrdersTab')}</span>
             {readyActiveCount > 0 && (
               <span className="font-mono-num bg-emerald-600 text-white px-1.5 py-0.5 rounded text-[10px]">
                 {readyActiveCount}
@@ -131,7 +138,7 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
             }`}
           >
             <Award className="w-3.5 h-3.5 text-amber-500" />
-            <span>Hof-Kapitel ({claimedSet.size}/{QUEST_MILESTONES.length})</span>
+            <span>{t(lang, 'milestonesTab', { claimed: claimedSet.size, total: QUEST_MILESTONES.length })}</span>
             {readyMilestonesCount > 0 && (
               <span className="font-mono-num bg-emerald-600 text-white px-1.5 py-0.5 rounded text-[10px]">
                 {readyMilestonesCount}
@@ -144,15 +151,17 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
           {tab === 'active' ? (
             !tutorialDone ? (
               <div className="p-5 rounded-xl bg-amber-50 border border-amber-300 text-sm text-[#4a321f] space-y-2">
-                <div className="font-display font-bold text-base">Zuerst den Hof-Leitfaden abschließen</div>
+                <div className="font-display font-bold text-base">{t(lang, 'tutorialNoticeTitle')}</div>
                 <p className="text-xs leading-relaxed">
-                  Die laufenden Dorf- und Veredelungs-Aufträge schalten sich direkt nach dem Tutorial (Level 1–5 Leitfaden oben links) frei. Schau solange gerne schon in den Reiter „Hof-Kapitel“!
+                  {t(lang, 'tutorialNoticeDesc')}
                 </p>
               </div>
             ) : (
               <>
                 <p className="text-xs text-[#5c4632]">
-                  Abwechslungsreiche Acker-, Mine-, Hofladen-, Dorf-, Veredelungs- und Angler-Aufträge passend zu deinem Hof-Level. Nach jeder Belohnung erscheint automatisch ein frischer Auftrag!
+                  {lang === 'en'
+                    ? 'Varied farming, mining, shop, village, artisan, and fishing orders matching your level. New orders appear automatically upon claiming!'
+                    : 'Abwechslungsreiche Acker-, Mine-, Hofladen-, Dorf-, Veredelungs- und Angler-Aufträge passend zu deinem Hof-Level. Nach jeder Belohnung erscheint automatisch ein frischer Auftrag!'}
                 </p>
 
                 <div className="space-y-3">
@@ -160,6 +169,8 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
                     const pct = Math.min(100, Math.round((q.progress / Math.max(1, q.target)) * 100));
                     const ready = q.progress >= q.target;
                     const targetItem = q.targetItemId ? CATALOG_BY_ID[q.targetItemId] : undefined;
+                    const qText = getQuestText(lang, q);
+                    const itemName = targetItem ? getItemName(lang, targetItem.id, targetItem.name) : undefined;
 
                     return (
                       <div
@@ -174,12 +185,12 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
                               <span
                                 className="w-4 h-4 rounded-sm border border-black/20 mt-1 shrink-0"
                                 style={{ backgroundColor: targetItem.pixelColor }}
-                                title={targetItem.name}
+                                title={itemName}
                               />
                             )}
                             <div>
-                              <h3 className="font-display font-bold text-base">{q.title}</h3>
-                              <p className="text-xs text-[#5c4632] mt-0.5">{q.description}</p>
+                              <h3 className="font-display font-bold text-base">{qText.title}</h3>
+                              <p className="text-xs text-[#5c4632] mt-0.5">{qText.description}</p>
                             </div>
                           </div>
                           <span className="font-mono-num text-xs font-bold text-[#4a321f] whitespace-nowrap">
@@ -198,16 +209,16 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
 
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-3 text-xs font-mono-num font-semibold text-[#4a321f]">
-                            <span>+{q.rewardCoins.toLocaleString('de-DE')} Münzen</span>
-                            <span>· +{q.rewardXp.toLocaleString('de-DE')} XP</span>
+                            <span>{t(lang, 'coinsReward', { coins: q.rewardCoins.toLocaleString('de-DE') })}</span>
+                            <span>· {t(lang, 'xpReward', { xp: q.rewardXp.toLocaleString('de-DE') })}</span>
                             {q.rewardFertilizer && q.rewardFertilizer > 0 ? (
                               <span className="inline-flex items-center gap-1 text-emerald-800">
-                                · <Sparkles className="w-3.5 h-3.5" /> +{q.rewardFertilizer} Dünger
+                                · <Sparkles className="w-3.5 h-3.5" /> {t(lang, 'fertilizerReward', { count: q.rewardFertilizer })}
                               </span>
                             ) : null}
                             {q.rewardBait && q.rewardBait > 0 ? (
                               <span className="inline-flex items-center gap-1 text-sky-800">
-                                · <Fish className="w-3.5 h-3.5" /> +{q.rewardBait} Profi-Köder
+                                · <Fish className="w-3.5 h-3.5" /> {t(lang, 'baitReward', { count: q.rewardBait })}
                               </span>
                             ) : null}
                           </div>
@@ -218,20 +229,20 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
                               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                             >
                               <Gift className="w-4 h-4" />
-                              <span>Belohnung abholen</span>
+                              <span>{t(lang, 'claimReward')}</span>
                             </button>
                           ) : (
                             <div className="flex items-center gap-2">
                               <span className="inline-flex items-center gap-1 text-xs text-[#7c664e]">
-                                <CheckCircle2 className="w-3.5 h-3.5 opacity-60" /> In Arbeit
+                                <CheckCircle2 className="w-3.5 h-3.5 opacity-60" /> {t(lang, 'inProgress')}
                               </span>
                               <button
                                 onClick={() => onRerollQuest(q.id)}
-                                title="Durch einen anderen Auftrag ersetzen"
+                                title={lang === 'en' ? 'Replace with a different quest' : 'Durch einen anderen Auftrag ersetzen'}
                                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#efe6d5] hover:bg-[#e2d3ba] text-[11px] font-semibold text-[#4a321f] whitespace-nowrap shrink-0 transition-colors"
                               >
                                 <RefreshCw className="w-3 h-3" />
-                                <span>Tauschen</span>
+                                <span>{t(lang, 'reroll')}</span>
                               </button>
                             </div>
                           )}
@@ -245,18 +256,18 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
           ) : (
             <>
               <p className="text-xs text-[#5c4632]">
-                82 Hof-Kapitel begleiten deinen gesamten Weg vom ersten Acker bis zum Groß-Imperium und Level 249. Bereite Kapitel stehen automatisch ganz oben.
+                {t(lang, 'milestonesIntro')}
               </p>
 
               {/* Filter Bar */}
               <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-[#efe6d5] rounded-xl border border-[#d6c7ae]">
                 {(
                   [
-                    { id: 'all', label: `Alle (${filterCounts.all})` },
-                    { id: 'ready', label: `Bereit (${filterCounts.ready})` },
-                    { id: 'open', label: `Offen (${filterCounts.open})` },
-                    { id: 'locked', label: `Ab höherem Lvl (${filterCounts.locked})` },
-                    { id: 'done', label: `Erledigt (${filterCounts.done})` },
+                    { id: 'all', label: t(lang, 'filterAll', { count: filterCounts.all }) },
+                    { id: 'ready', label: t(lang, 'filterReady', { count: filterCounts.ready }) },
+                    { id: 'open', label: t(lang, 'filterOpen', { count: filterCounts.open }) },
+                    { id: 'locked', label: t(lang, 'filterLocked', { count: filterCounts.locked }) },
+                    { id: 'done', label: t(lang, 'filterDone', { count: filterCounts.done }) },
                   ] as const
                 ).map((f) => (
                   <button
@@ -279,7 +290,7 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
 
               {visibleMilestones.length === 0 ? (
                 <div className="p-5 rounded-xl bg-white border border-[#d6c7ae] text-center text-xs text-[#5c4632]">
-                  In dieser Ansicht gibt es aktuell keine Hof-Kapitel.
+                  {lang === 'en' ? 'No chapters found in this category.' : 'In dieser Ansicht gibt es aktuell keine Hof-Kapitel.'}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -287,6 +298,8 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
                     const shownProgress = isClaimed ? ms.target : Math.min(ms.target, rawProgress);
                     const pct = Math.min(100, Math.round((shownProgress / Math.max(1, ms.target)) * 100));
                     const rewardItemMeta = ms.rewardItem ? CATALOG_BY_ID[ms.rewardItem.itemId] : undefined;
+                    const msText = getMilestoneText(lang, ms.id, ms.title, ms.description);
+                    const rewardItemName = rewardItemMeta ? getItemName(lang, rewardItemMeta.id, rewardItemMeta.name) : '';
 
                     return (
                       <div
@@ -304,19 +317,19 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="font-display font-bold text-base">{ms.title}</h3>
+                              <h3 className="font-display font-bold text-base">{msText.title}</h3>
                               {!isUnlocked && (
                                 <span className="inline-flex items-center gap-1 text-[#6b533c] text-[11px] font-semibold">
-                                  <Lock className="w-3 h-3" /> Ab Level {ms.minLevel}
+                                  <Lock className="w-3 h-3" /> {lang === 'en' ? `From Level ${ms.minLevel}` : `Ab Level ${ms.minLevel}`}
                                 </span>
                               )}
                               {isClaimed && (
                                 <span className="inline-flex items-center gap-1 text-emerald-800 text-[11px] font-semibold">
-                                  <CheckCircle2 className="w-3 h-3" /> Abgeschlossen
+                                  <CheckCircle2 className="w-3 h-3" /> {t(lang, 'completed')}
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-[#5c4632] mt-0.5">{ms.description}</p>
+                            <p className="text-xs text-[#5c4632] mt-0.5">{msText.description}</p>
                           </div>
 
                           <span className="font-mono-num text-xs font-bold text-[#4a321f] whitespace-nowrap">
@@ -335,21 +348,21 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
 
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-3 text-xs font-mono-num font-semibold text-[#4a321f]">
-                            <span>+{ms.rewardCoins.toLocaleString('de-DE')} Münzen</span>
-                            {ms.rewardXp > 0 && <span>· +{ms.rewardXp.toLocaleString('de-DE')} XP</span>}
+                            <span>{t(lang, 'coinsReward', { coins: ms.rewardCoins.toLocaleString('de-DE') })}</span>
+                            {ms.rewardXp > 0 && <span>· {t(lang, 'xpReward', { xp: ms.rewardXp.toLocaleString('de-DE') })}</span>}
                             {ms.rewardFertilizer && ms.rewardFertilizer > 0 ? (
                               <span className="inline-flex items-center gap-1 text-emerald-800">
-                                · <Sparkles className="w-3.5 h-3.5" /> +{ms.rewardFertilizer} Dünger
+                                · <Sparkles className="w-3.5 h-3.5" /> {t(lang, 'fertilizerReward', { count: ms.rewardFertilizer })}
                               </span>
                             ) : null}
                             {ms.rewardBait && ms.rewardBait > 0 ? (
                               <span className="inline-flex items-center gap-1 text-sky-800">
-                                · <Fish className="w-3.5 h-3.5" /> +{ms.rewardBait} Profi-Köder
+                                · <Fish className="w-3.5 h-3.5" /> {t(lang, 'baitReward', { count: ms.rewardBait })}
                               </span>
                             ) : null}
                             {ms.rewardItem && rewardItemMeta ? (
                               <span className="inline-flex items-center gap-1 text-amber-900">
-                                · <Gift className="w-3.5 h-3.5 text-amber-700" /> +{ms.rewardItem.qty}× {rewardItemMeta.name}
+                                · <Gift className="w-3.5 h-3.5 text-amber-700" /> +{ms.rewardItem.qty}× {rewardItemName}
                               </span>
                             ) : null}
                           </div>
@@ -360,7 +373,7 @@ export const QuestsModal: React.FC<QuestsModalProps> = ({
                               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                             >
                               <Gift className="w-4 h-4" />
-                              <span>Kapitel abschließen</span>
+                              <span>{lang === 'en' ? 'Complete Chapter' : 'Kapitel abschließen'}</span>
                             </button>
                           ) : null}
                         </div>

@@ -16,10 +16,12 @@ import {
 } from 'lucide-react';
 import { CATALOG, CATALOG_BY_ID, WATERING_CAN_TIERS } from '../data/catalog';
 import { getAlmanacBonuses, getHouseBonuses, getMarketCrashMult, getPartnerBonuses } from '../engine/gameLogic';
+import { getItemDesc, getItemName, getItemProduceName, Language, t } from '../i18n/translations';
 import { CatalogItem, GameState, ItemCategory } from '../types/game';
 
 interface InventoryModalProps {
   gameState: GameState;
+  lang?: Language;
   onClose: () => void;
   onEquipPlaceable: (itemId: string) => void;
   onEquipFertilizer: () => void;
@@ -32,27 +34,9 @@ interface InventoryModalProps {
 
 type InventoryTab = 'all' | 'placeable' | 'decoration' | 'animal' | 'plantable' | 'products';
 
-const CATEGORY_LABEL: Record<ItemCategory, string> = {
-  crop: 'Saatgut',
-  mushroom: 'Pilzsporen',
-  tree: 'Obstbaum',
-  animal: 'Nutztier',
-  decoration: 'Dekoration & Bau',
-  fish: 'Fisch',
-  artisan: 'Hof-Spezialität',
-  meat: 'Frischfleisch (Luxus)',
-};
-
-const PLACEMENT_HINT: Record<'crop' | 'mushroom' | 'tree' | 'animal' | 'decoration', string> = {
-  crop: 'Setzbar auf Ackerboden (Hacke [2])',
-  mushroom: 'Setzbar auf Ackerboden (Hacke [2])',
-  tree: 'Setzbar auf Wiese oder Hofweg',
-  animal: 'Setzbar auf Wiese oder Hofweg',
-  decoration: 'Setzbar auf Wiese oder Hofweg',
-};
-
 export const InventoryModal: React.FC<InventoryModalProps> = ({
   gameState,
+  lang = 'de',
   onClose,
   onEquipPlaceable,
   onEquipFertilizer,
@@ -154,13 +138,47 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
       : null;
 
   const tabs: { id: InventoryTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'all', label: `Alles (${totalPlaceableCount + totalProductCount})`, icon: <Backpack className="w-3.5 h-3.5" /> },
-    { id: 'placeable', label: `Setzbar (${totalPlaceableCount})`, icon: <Hammer className="w-3.5 h-3.5" /> },
-    { id: 'decoration', label: 'Dekoration & Zäune', icon: <Flower2 className="w-3.5 h-3.5" /> },
-    { id: 'animal', label: 'Tiere', icon: <Tractor className="w-3.5 h-3.5" /> },
-    { id: 'plantable', label: 'Saatgut, Pilze & Bäume', icon: <Sprout className="w-3.5 h-3.5" /> },
-    { id: 'products', label: `Produkte & Fänge (${totalProductCount})`, icon: <Package className="w-3.5 h-3.5" /> },
+    {
+      id: 'all',
+      label: lang === 'en' ? `All (${totalPlaceableCount + totalProductCount})` : `Alles (${totalPlaceableCount + totalProductCount})`,
+      icon: <Backpack className="w-3.5 h-3.5" />,
+    },
+    {
+      id: 'placeable',
+      label: lang === 'en' ? `Placeable (${totalPlaceableCount})` : `Setzbar (${totalPlaceableCount})`,
+      icon: <Hammer className="w-3.5 h-3.5" />,
+    },
+    {
+      id: 'decoration',
+      label: lang === 'en' ? 'Decor & Fences' : 'Dekoration & Zäune',
+      icon: <Flower2 className="w-3.5 h-3.5" />,
+    },
+    {
+      id: 'animal',
+      label: lang === 'en' ? 'Livestock' : 'Tiere',
+      icon: <Tractor className="w-3.5 h-3.5" />,
+    },
+    {
+      id: 'plantable',
+      label: lang === 'en' ? 'Seeds, Mushrooms & Trees' : 'Saatgut, Pilze & Bäume',
+      icon: <Sprout className="w-3.5 h-3.5" />,
+    },
+    {
+      id: 'products',
+      label: lang === 'en' ? `Produce & Catch (${totalProductCount})` : `Produkte & Fänge (${totalProductCount})`,
+      icon: <Package className="w-3.5 h-3.5" />,
+    },
   ];
+
+  const getEquippedLabel = () => {
+    if (gameState.selectedTool === 'fertilize') return lang === 'en' ? 'Farm Fertilizer' : 'Hof-Dünger';
+    if (equippedItem) return getItemName(lang, equippedItem.id, equippedItem.name);
+    if (gameState.selectedTool === 'water') return canTierMeta.name;
+    if (gameState.selectedTool === 'hoe') return lang === 'en' ? 'Tilling Hoe' : 'Acker-Hacke';
+    if (gameState.selectedTool === 'remove') return lang === 'en' ? 'Clear / Stow' : 'Räumen / Einpacken';
+    if (gameState.selectedTool === 'fishing') return lang === 'en' ? 'Fishing Rod' : 'Angel';
+    return lang === 'en' ? 'Harvest Hand' : 'Ernte-Hand';
+  };
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4">
@@ -170,16 +188,18 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
           <div className="flex items-center gap-3">
             <Backpack className="w-6 h-6 text-amber-300 shrink-0" />
             <div>
-              <h2 className="font-display text-xl font-bold">Hof-Inventar &amp; Rucksack</h2>
+              <h2 className="font-display text-xl font-bold">{t(lang, 'inventoryTitle')}</h2>
               <p className="text-xs text-amber-200/90 mt-0.5">
-                Klicke ein Deko-Objekt, Tier, Saatgut oder Dünger an, um es direkt auf deinem Hof zu setzen!
+                {lang === 'en'
+                  ? 'Click a decoration, animal, seed or fertilizer to place it on your farm!'
+                  : 'Klicke ein Deko-Objekt, Tier, Saatgut oder Dünger an, um es direkt auf deinem Hof zu setzen!'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-3">
             <div className="hidden sm:flex items-center gap-1.5 bg-white/10 px-3 py-1.5 rounded-lg text-xs font-mono-num">
               <Coins className="w-4 h-4 text-amber-300" />
-              <span>{gameState.coins.toLocaleString('de-DE')} Münzen</span>
+              <span>{gameState.coins.toLocaleString(lang === 'en' ? 'en-US' : 'de-DE')} {lang === 'en' ? 'Coins' : 'Münzen'}</span>
             </div>
             <button
               onClick={onClose}
@@ -195,25 +215,13 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 bg-[#efe6d5] border-b border-[#d6c7ae]">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="px-2.5 py-1 rounded-lg bg-[#faf6ee] border border-[#d6c7ae] font-medium">
-              Aktuell aktiv:{' '}
-              <strong className="text-[#4a321f]">
-                {gameState.selectedTool === 'fertilize'
-                  ? 'Hof-Dünger'
-                  : equippedItem
-                  ? equippedItem.name
-                  : gameState.selectedTool === 'water'
-                  ? canTierMeta.name
-                  : gameState.selectedTool === 'hoe'
-                  ? 'Acker-Hacke'
-                  : gameState.selectedTool === 'remove'
-                  ? 'Räumen / Einpacken'
-                  : gameState.selectedTool === 'fishing'
-                  ? 'Angel'
-                  : 'Ernte-Hand'}
-              </strong>
+              {lang === 'en' ? 'Equipped: ' : 'Aktuell aktiv: '}
+              <strong className="text-[#4a321f]">{getEquippedLabel()}</strong>
             </span>
             <span className="text-[#5c4632] hidden md:inline">
-              Tipp: Mit <strong>Räumen [6]</strong> packst du gesetzte Deko &amp; Tiere verlustfrei wieder ein!
+              {lang === 'en'
+                ? 'Tip: Use Remove [6] to safely pack away placed decor and animals!'
+                : 'Tipp: Mit Räumen [6] packst du gesetzte Deko & Tiere verlustfrei wieder ein!'}
             </span>
           </div>
 
@@ -223,7 +231,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Inventar durchsuchen..."
+              placeholder={lang === 'en' ? 'Search inventory...' : 'Inventar durchsuchen...'}
               className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#faf6ee] border border-[#cbb799] text-xs text-[#2b2118] focus:outline-none focus:border-[#4a321f]"
             />
           </div>
@@ -378,10 +386,20 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     const isEquipped =
                       (gameState.selectedTool === 'plant' || gameState.selectedTool === 'build') &&
                       gameState.selectedSeedId === item.id;
+                    const itemName = getItemName(lang, item.id, item.name);
+                    const itemDesc = getItemDesc(lang, item.id, item.description);
+                    const categoryLabel = t(lang, 'categories.' + item.category);
                     const hint =
-                      item.category !== 'fish' && item.category !== 'artisan' && item.category !== 'meat'
-                        ? PLACEMENT_HINT[item.category]
+                      lang === 'en'
+                        ? item.category === 'crop' || item.category === 'mushroom'
+                          ? 'Till soil to plant [2]'
+                          : 'Place on meadow or path'
+                        : item.category !== 'fish' && item.category !== 'artisan' && item.category !== 'meat'
+                        ? (item.category === 'crop' || item.category === 'mushroom'
+                            ? 'Setzbar auf Ackerboden (Hacke [2])'
+                            : 'Setzbar auf Wiese oder Hofweg')
                         : 'Hof-Objekt';
+
                     return (
                       <button
                         key={item.id}
@@ -407,10 +425,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                               />
                             </span>
                             <div className="min-w-0">
-                              <div className="font-display font-bold text-sm truncate">{item.name}</div>
+                              <div className="font-display font-bold text-sm truncate">{itemName}</div>
                               <div className="text-[11px] text-[#6e4a2e] font-semibold">
-                                {CATEGORY_LABEL[item.category]}
-                                {item.charmPoints ? ` · +${item.charmPoints} Charme` : ''}
+                                {categoryLabel}
+                                {item.charmPoints ? ` · +${item.charmPoints} ${lang === 'en' ? 'Charm' : 'Charme'}` : ''}
                               </div>
                             </div>
                           </div>
@@ -420,13 +438,13 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                         </div>
 
                         <p className="text-xs text-[#5c4632] leading-snug line-clamp-2">
-                          {item.description}
+                          {itemDesc}
                         </p>
 
                         <div className="flex items-center justify-between pt-1 border-t border-[#ece2d0] text-[11px]">
                           <span className="text-[#6e4a2e] truncate">{hint}</span>
                           <span className="font-semibold text-emerald-700 shrink-0 ml-2">
-                            {isEquipped ? 'Aktiv ✓' : 'Setzen →'}
+                            {isEquipped ? (lang === 'en' ? 'Active ✓' : 'Aktiv ✓') : (lang === 'en' ? 'Place →' : 'Setzen →')}
                           </span>
                         </div>
                       </button>
@@ -443,7 +461,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <h3 className="font-display font-bold text-base flex items-center gap-2">
                   <Package className="w-4 h-4 text-amber-700" />
-                  <span>Geerntete Produkte, Tiererzeugnisse &amp; Fische</span>
+                  <span>{lang === 'en' ? 'Harvested Goods, Livestock & Fish' : 'Geerntete Produkte, Tiererzeugnisse & Fische'}</span>
                 </h3>
                 {totalProductCount > 0 && (
                   <button
@@ -451,14 +469,18 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors"
                   >
                     <Coins className="w-3.5 h-3.5" />
-                    <span>Alles verkaufen ({totalSellValue.toLocaleString('de-DE')} M)</span>
+                    <span>
+                      {lang === 'en'
+                        ? `Sell All (${totalSellValue.toLocaleString('en-US')} Coins)`
+                        : `Alles verkaufen (${totalSellValue.toLocaleString('de-DE')} M)`}
+                    </span>
                   </button>
                 )}
               </div>
 
               {productEntries.length === 0 ? (
                 <div className="p-6 rounded-xl bg-[#f1e9da] border border-[#d6c7ae] text-center text-xs text-[#5c4632]">
-                  Du hast aktuell keine geernteten Produkte oder Fische im Rucksack.
+                  {lang === 'en' ? 'No harvested products or fish in your backpack.' : 'Du hast aktuell keine geernteten Produkte oder Fische im Rucksack.'}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -466,6 +488,8 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     const price = getSellPrice(item);
                     const isHot = hotSet.has(item.id);
                     const isCrashed = crashedSet.has(item.id);
+                    const produceName = getItemProduceName(lang, item.id, item.produceName);
+
                     return (
                       <div
                         key={item.id}
@@ -490,18 +514,18 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                             </span>
                             <div className="min-w-0">
                               <div className="font-display font-bold text-sm truncate">
-                                {item.produceName}
+                                {produceName}
                               </div>
                               <div className="text-[11px] text-[#6e4a2e] flex flex-wrap items-center gap-1.5">
-                                <span className="font-mono-num font-semibold">{price} M / Stk.</span>
+                                <span className="font-mono-num font-semibold">{price} {lang === 'en' ? 'C / ea.' : 'M / Stk.'}</span>
                                 {isHot && (
                                   <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
-                                    +30% heute
+                                    {lang === 'en' ? '+30% today' : '+30% heute'}
                                   </span>
                                 )}
                                 {isCrashed && (
                                   <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">
-                                    Preissturz -30 %
+                                    {lang === 'en' ? 'Crash -30%' : 'Preissturz -30 %'}
                                   </span>
                                 )}
                               </div>
@@ -520,7 +544,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                               title="+25 % Lauftempo & +20 % Wachstums-/Veredelungstempo"
                             >
                               <UtensilsCrossed className="w-3.5 h-3.5" />
-                              <span>Selbst genießen ({item.feastBuffMinutes} Min. Buff)</span>
+                              <span>{lang === 'en' ? `Enjoy Feast (${item.feastBuffMinutes} Min Buff)` : `Selbst genießen (${item.feastBuffMinutes} Min. Buff)`}</span>
                             </button>
                           )}
                           <div className="flex items-center gap-2">
@@ -528,14 +552,14 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                               onClick={() => onSellProduct(item.id, 1)}
                               className="flex-1 py-1.5 px-2 rounded-lg bg-[#efe6d5] hover:bg-[#e3d5be] text-[#2b2118] text-xs font-semibold transition-colors"
                             >
-                              1× verkaufen ({price} M)
+                              {lang === 'en' ? `Sell 1× (${price} C)` : `1× verkaufen (${price} M)`}
                             </button>
                             {qty > 1 && (
                               <button
                                 onClick={() => onSellProduct(item.id, qty)}
                                 className="flex-1 py-1.5 px-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors"
                               >
-                                Alle ({price * qty} M)
+                                {lang === 'en' ? `All (${price * qty} C)` : `Alle (${price * qty} M)`}
                               </button>
                             )}
                           </div>
