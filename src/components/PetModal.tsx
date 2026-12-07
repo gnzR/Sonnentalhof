@@ -22,7 +22,7 @@ function PetPreviewCanvas({ type }: { type: PetType }) {
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#d9f0c7';
     ctx.fillRect(0, 0, c.width, c.height);
-    drawPixelPet(ctx, 16, 16, type, 5, 0, false);
+    drawPixelPet(ctx, 16, 16, type, 5, 0, false, 0, 0, 0.22, true, true);
   }, [type]);
 
   return <canvas ref={ref} width={112} height={112} className="pixelated rounded-xl border-2 border-[#6e4a2e]" />;

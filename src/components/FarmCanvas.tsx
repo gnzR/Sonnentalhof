@@ -69,6 +69,7 @@ import {
   drawShopVisitor,
   drawTile,
   drawToolCursorIcon,
+  drawTrainStationAndTrack,
   drawUfoAbduction,
   drawValleyWorld,
   drawVillageFireBrigade,
@@ -79,6 +80,7 @@ import {
   getRiverRegionForWy,
   getSunShadowSpec,
 } from '../graphics/pixelSprites';
+import { preloadVarianteBSprites } from '../graphics/spriteAtlas';
 import {
   createInitialVillageLifeState,
   triggerVillageNpcGreeting,
@@ -238,6 +240,41 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
   const tickRef = useRef(0);
   const villageLifeRef = useRef<VillageLifeState | null>(null);
   const lastVillageFrameMsRef = useRef<number>(Date.now());
+  const workerVisualRef = useRef<
+    Record<
+      string,
+      {
+        x: number;
+        y: number;
+        facing: 'left' | 'right';
+        walkPhase: number;
+        workAnimUntilMs: number;
+        lastMovedAt: number;
+        pendingWorkTrigger: boolean;
+      }
+    >
+  >({});
+  const petVisualRef = useRef<{ x: number; y: number; facingLeft: boolean; initialized: boolean }>({
+    x: 0,
+    y: 0,
+    facingLeft: false,
+    initialized: false,
+  });
+  const lightningRef = useRef<{
+    nextAtMs: number;
+    flashAlpha: number;
+    bolts: {
+      segments: { x1: number; y1: number; x2: number; y2: number; main: boolean }[];
+      startedAt: number;
+      durationMs: number;
+      strikeX: number;
+      strikeY: number;
+    }[];
+  }>({
+    nextAtMs: 0,
+    flashAlpha: 0,
+    bolts: [],
+  });
 
   const particlesRef = useRef(
     Array.from({ length: 100 }, (_, i) => ({
@@ -260,6 +297,7 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
   };
 
   useEffect(() => {
+    preloadVarianteBSprites();
     let rafId = 0;
     const render = () => {
       tickRef.current += 1;
@@ -359,7 +397,8 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
         gameState.villageFire,
         activeHoverBusinessId,
         gameState.villageBusinesses?.ownedIds || [],
-        Object.keys(gameState.villageBusinesses?.brokenById || {}) as VillageBusinessId[]
+        Object.keys(gameState.villageBusinesses?.brokenById || {}) as VillageBusinessId[],
+        highGraphics
       );
       drawVillageEnvironmentProps(
         ctx,
@@ -479,7 +518,7 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
       (gameState.winterFestival?.droppedGifts || []).forEach((gift) => {
         const gt = gameState.tiles[gift.y]?.[gift.x];
         if (gt && gt.unlocked && !gt.entity) {
-          drawWinterGiftDrop(ctx, gift.x * tilePx, gift.y * tilePx, tilePx, tick);
+          drawWinterGiftDrop(ctx, gift.x * tilePx, gift.y * tilePx, tilePx, tick, highGraphics);
         }
       });
 
@@ -621,12 +660,34 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
         }
       }
 
-      // 4. Pixel Pet inside farm
+      // 4. Pixel Pet inside farm (smooth walking interpolation & facing)
       const pScale = Math.max(2, Math.floor(tilePx / 16));
-      const petX = Math.floor(gameState.pet.x * tilePx + (tilePx - 16 * pScale) / 2);
-      const petY = Math.floor(gameState.pet.y * tilePx + (tilePx - 16 * pScale) / 2);
+      const dtSec = villageDeltaMs / 1000;
+      const petVis = petVisualRef.current;
+      if (!petVis.initialized || Math.hypot(gameState.pet.x - petVis.x, gameState.pet.y - petVis.y) > 12) {
+        petVis.x = gameState.pet.x;
+        petVis.y = gameState.pet.y;
+        petVis.initialized = true;
+      }
+      const pDx = gameState.pet.x - petVis.x;
+      const pDy = gameState.pet.y - petVis.y;
+      const pDist = Math.hypot(pDx, pDy);
+      const isPetMoving = pDist > 0.04;
+      if (isPetMoving) {
+        const petSpeed = Math.max(4.4, Math.min(8.5, 4.4 + pDist * 0.6));
+        const pStep = Math.min(pDist, petSpeed * dtSec);
+        petVis.x += (pDx / pDist) * pStep;
+        petVis.y += (pDy / pDist) * pStep;
+        if (Math.abs(pDx) > 0.02) petVis.facingLeft = pDx < 0;
+      } else {
+        petVis.x = gameState.pet.x;
+        petVis.y = gameState.pet.y;
+      }
+      const petX = Math.floor(petVis.x * tilePx + (tilePx - 16 * pScale) / 2);
+      const petY = Math.floor(petVis.y * tilePx + (tilePx - 16 * pScale) / 2);
       const isPetHovered =
-        hoverFarmX === Math.round(gameState.pet.x) && hoverFarmY === Math.round(gameState.pet.y);
+        (hoverFarmX === Math.round(gameState.pet.x) && hoverFarmY === Math.round(gameState.pet.y)) ||
+        (hoverFarmX === Math.round(petVis.x) && hoverFarmY === Math.round(petVis.y));
       drawPixelPet(
         ctx,
         petX,
@@ -637,40 +698,87 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
         isPetHovered,
         shadowSpec?.active ? shadowSpec.dx : 0,
         shadowSpec?.active ? shadowSpec.dy : 0,
-        shadowSpec?.active ? shadowSpec.alpha : 0.22
+        shadowSpec?.active ? shadowSpec.alpha : 0.22,
+        highGraphics,
+        false,
+        isPetMoving,
+        petVis.facingLeft
       );
 
-      // 4b. Hired Farm Workers inside farm
-      const nowRender = Date.now();
+      // 4b. Hired Farm Workers inside farm (velocity-based smooth walking, stride phase & post-arrival work action)
+      const nowRender = nowVillageMs;
       const isWorkerShift =
         gameState.ingameMinutes >= WORKER_WORK_START_MIN && gameState.ingameMinutes < WORKER_WORK_END_MIN;
+      const activeWorkerIds = new Set<string>();
       (gameState.workers || []).forEach((w) => {
-        const elapsed = w.movedAt ? nowRender - w.movedAt : 9999;
-        const progress = Math.min(1, Math.max(0, elapsed / 650));
-        const isMoving = progress < 1;
-        const drawGX =
-          isMoving && w.moveFromX !== undefined ? w.moveFromX + (w.x - w.moveFromX) * progress : w.x;
-        const drawGY =
-          isMoving && w.moveFromY !== undefined ? w.moveFromY + (w.y - w.moveFromY) * progress : w.y;
-        const wxPx = Math.floor(drawGX * tilePx + (tilePx - 16 * pScale) / 2);
-        const wyPx = Math.floor(drawGY * tilePx + (tilePx - 16 * pScale) / 2 - pScale * 2);
-        const isWHovered = hoverFarmX === Math.round(w.x) && hoverFarmY === Math.round(w.y);
+        activeWorkerIds.add(w.id);
+        let vis = workerVisualRef.current[w.id];
+        if (!vis || Math.hypot(w.x - vis.x, w.y - vis.y) > 12) {
+          vis = {
+            x: w.x,
+            y: w.y,
+            facing: w.facing || 'right',
+            walkPhase: (w.id.charCodeAt(0) % 7) * 0.9,
+            workAnimUntilMs: 0,
+            lastMovedAt: w.movedAt || 0,
+            pendingWorkTrigger: false,
+          };
+          workerVisualRef.current[w.id] = vis;
+        }
+        if (w.movedAt && w.movedAt !== vis.lastMovedAt) {
+          vis.lastMovedAt = w.movedAt;
+          vis.pendingWorkTrigger = true;
+        }
+        const dx = w.x - vis.x;
+        const dy = w.y - vis.y;
+        const dist = Math.hypot(dx, dy);
+        const isVisuallyMoving = dist > 0.03;
+        if (isVisuallyMoving) {
+          const walkSpeed = Math.max(3.6, Math.min(7.5, 3.6 + dist * 0.7));
+          const stepDist = Math.min(dist, walkSpeed * dtSec);
+          vis.x += (dx / dist) * stepDist;
+          vis.y += (dy / dist) * stepDist;
+          if (Math.abs(dx) > 0.02) {
+            vis.facing = dx < 0 ? 'left' : 'right';
+          }
+          vis.walkPhase += stepDist * 7.5;
+          vis.workAnimUntilMs = 0;
+        } else {
+          vis.x = w.x;
+          vis.y = w.y;
+          if (w.facing) vis.facing = w.facing;
+          if (vis.pendingWorkTrigger) {
+            vis.workAnimUntilMs = nowRender + 680;
+            vis.pendingWorkTrigger = false;
+          }
+        }
+        const isWorking = !isVisuallyMoving && isWorkerShift && nowRender < vis.workAnimUntilMs;
+        const wxPx = Math.floor(vis.x * tilePx + (tilePx - 16 * pScale) / 2);
+        const wyPx = Math.floor(vis.y * tilePx + (tilePx - 16 * pScale) / 2 - pScale * 2);
+        const isWHovered =
+          (hoverFarmX === Math.round(w.x) && hoverFarmY === Math.round(w.y)) ||
+          (hoverFarmX === Math.round(vis.x) && hoverFarmY === Math.round(vis.y));
         drawPixelWorker(
           ctx,
           wxPx,
           wyPx,
-          w,
+          { ...w, facing: vis.facing },
           pScale,
           tick,
-          isMoving,
+          isVisuallyMoving,
           !isWorkerShift,
           isWHovered,
           dayNight.nightFactor,
           shadowSpec?.active ? shadowSpec.dx : 0,
           shadowSpec?.active ? shadowSpec.dy : 0,
           shadowSpec?.active ? shadowSpec.alpha : 0.22,
-          highGraphics
+          highGraphics,
+          vis.walkPhase,
+          isWorking
         );
+      });
+      Object.keys(workerVisualRef.current).forEach((id) => {
+        if (!activeWorkerIds.has(id)) delete workerVisualRef.current[id];
       });
 
       ctx.restore(); // end farm translate
@@ -693,7 +801,7 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
 
       // 5a-0. Hof-Briefkasten at (4, 3) & Animated Dorf-Postbote
       const isMailboxHovered = hoverWorld !== null && hoverWorld.wx === 4 && hoverWorld.wy === 3;
-      drawMailbox(ctx, tilePx, gameState.mailbox, tick, isMailboxHovered);
+      drawMailbox(ctx, tilePx, gameState.mailbox, tick, isMailboxHovered, highGraphics);
 
       // 5a. Hofladen (Farm Shop) directly below Farmhouse (wx 1..2, wy 4..6) + Visitors
       const isShopHovered =
@@ -715,7 +823,7 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
 
       const shopVisitorsSorted = [...(gameState.farmShop?.visitors || [])].sort((a, b) => a.y - b.y);
       shopVisitorsSorted.forEach((visitor) => {
-        drawShopVisitor(ctx, tilePx, visitor, tick, gameState.weather);
+        drawShopVisitor(ctx, tilePx, visitor, tick, gameState.weather, highGraphics);
       });
 
       // 5a-2. Ambient Village Life (strollers, plaza chats, benches, cats, cyclists/carts, birds, butterflies)
@@ -726,19 +834,19 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
         const isStormV = gameState.weather === 'stormy';
         if (!isStormV) {
           for (const cat of vLife.cats) {
-            drawVillageCat(ctx, tilePx, cat, tick);
+            drawVillageCat(ctx, tilePx, cat, tick, highGraphics);
           }
         }
         const vehiclesActive =
           gameState.ingameMinutes >= 390 && gameState.ingameMinutes <= 1230 && !isStormV;
         if (vehiclesActive) {
           for (const veh of vLife.vehicles) {
-            drawVillageVehicle(ctx, tilePx, veh, tick, dayNight.nightFactor);
+            drawVillageVehicle(ctx, tilePx, veh, tick, dayNight.nightFactor, highGraphics);
           }
         }
         const ambientSorted = [...vLife.npcs].sort((a, b) => a.y - b.y);
         for (const npc of ambientSorted) {
-          drawVillageAmbientNpc(ctx, tilePx, npc, tick, gameState.weather, gameState.season, nowV);
+          drawVillageAmbientNpc(ctx, tilePx, npc, tick, gameState.weather, gameState.season, nowV, highGraphics);
         }
         if (isDayV && !isStormV) {
           for (const bird of vLife.birds) {
@@ -774,12 +882,13 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
           gameState.villageFire,
           tick,
           dayNight.nightFactor,
-          hoverTruckNow || (Boolean(activeFireHouse) && activeHoverHouseId === activeFireHouse.id)
+          hoverTruckNow || (Boolean(activeFireHouse) && activeHoverHouseId === activeFireHouse.id),
+          highGraphics
         );
       }
 
       if (gameState.mailbox?.postman?.active) {
-        drawPostman(ctx, tilePx, gameState.mailbox.postman, tick);
+        drawPostman(ctx, tilePx, gameState.mailbox.postman, tick, highGraphics);
       }
 
       // 5b. Wandering Merchant Bruno beside the south bridge
@@ -791,8 +900,22 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
         hoverWorld.wy >= 24 &&
         hoverWorld.wy <= 25;
       if (gameState.merchant?.active) {
-        drawWanderingMerchant(ctx, tilePx, tick, dayNight.nightFactor, isMerchantHoveredNow);
+        drawWanderingMerchant(ctx, tilePx, tick, dayNight.nightFactor, isMerchantHoveredNow, highGraphics);
       }
+
+      // 5b-2. Dorf-Bahnhof & Güterzug-Export (rendered above farm grass border so roof never clips!)
+      drawTrainStationAndTrack(
+        ctx,
+        tilePx,
+        gameState.season,
+        tick,
+        dayNight.nightFactor,
+        gameState.trainStation,
+        hoverTrainStationNow,
+        gameState.level,
+        highGraphics,
+        shadowSpec
+      );
 
       // 5c. Married Partner strolling outside the Farmhouse & Mailbox
       const now = Date.now();
@@ -898,7 +1021,7 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
 
       // 7b. UFO Cow Abduction Tractor-Beam Animation!
       if (ufoAbduction && now - ufoAbduction.startedAt <= ufoAbduction.durationMs) {
-        drawUfoAbduction(ctx, tilePx, farmOriginPx, ufoAbduction, tick, now);
+        drawUfoAbduction(ctx, tilePx, farmOriginPx, ufoAbduction, tick, now, highGraphics);
       }
 
       // 7c. High-Graphics Action Bursts & Ambient Smoke/Steam Puffs (zero React re-renders!)
@@ -1083,7 +1206,7 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
       if (gameState.winterFestival?.santaSleigh?.active) {
         ctx.save();
         ctx.translate(offsetX, offsetY);
-        drawSantaSleighFlyover(ctx, tilePx, gameState.winterFestival.santaSleigh, tick);
+        drawSantaSleighFlyover(ctx, tilePx, gameState.winterFestival.santaSleigh, tick, highGraphics);
         ctx.restore();
       }
 
@@ -1092,8 +1215,23 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
         drawNewYearFireworks(ctx, w, h, gameState.winterFestival.fireworks, tick, res.zoomScale);
       }
 
-      // Dynamic Weather Particles
+      // Dynamic Weather Particles & Atmospheric Shadows/Splashes
       const weather = gameState.weather;
+      if (highGraphics && (weather === 'cloudy' || weather === 'windy')) {
+        ctx.save();
+        const cloudSpeed = weather === 'windy' ? 2.4 : 1.05;
+        ctx.fillStyle = weather === 'cloudy' ? 'rgba(15, 23, 42, 0.08)' : 'rgba(15, 23, 42, 0.05)';
+        for (let c = 0; c < 4; c++) {
+          const spanW = w + 520 * res.zoomScale;
+          const cx = ((tick * cloudSpeed + c * 390) % spanW) - 260 * res.zoomScale;
+          const cy = h * (0.14 + (c % 3) * 0.28) + Math.sin(tick * 0.012 + c) * 24 * res.zoomScale;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, (140 + (c % 2) * 55) * res.zoomScale, (62 + (c % 3) * 18) * res.zoomScale, -0.18, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       if (weather === 'rainy' || weather === 'stormy') {
         ctx.fillStyle = weather === 'stormy' ? 'rgba(147, 197, 253, 0.65)' : 'rgba(186, 230, 253, 0.55)';
         particlesRef.current.forEach((p) => {
@@ -1101,7 +1239,164 @@ export const FarmCanvas: React.FC<FarmCanvasProps> = ({
           p.x = (p.x - p.speed * 0.6 + w) % w;
           ctx.fillRect(Math.floor(p.x), Math.floor(p.y), 2, Math.round(10 * res.zoomScale));
         });
-      } else if (weather === 'frost') {
+
+        if (highGraphics) {
+          const splashCount = weather === 'stormy' ? 14 : 9;
+          ctx.save();
+          ctx.lineWidth = Math.max(1.2, 1.3 * res.zoomScale);
+          for (let sp = 0; sp < splashCount; sp++) {
+            const cycleLen = 28;
+            const localT = (tick + sp * 7) % cycleLen;
+            const bucket = Math.floor((tick + sp * 7) / cycleLen);
+            const prog = localT / cycleLen;
+            const seed = bucket * 97 + sp * 31;
+            const rx = ((seed * 73) % 94 + 3) * 0.01 * w;
+            const ry = ((seed * 41) % 90 + 5) * 0.01 * h;
+            const rad = Math.max(0.5, (2 + prog * 8) * res.zoomScale);
+            const alpha = Math.max(0.05, (1 - prog) * (weather === 'stormy' ? 0.45 : 0.34));
+            ctx.strokeStyle = `rgba(186, 230, 253, ${alpha.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.ellipse(rx, ry, rad, Math.max(0.5, rad * 0.46), 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Thunderstorm & Superstorm Lightning Bolts + Sky Flash
+      const isThunderDisaster =
+        gameState.disasterWarning?.type === 'thunderstorm' ||
+        gameState.disasterWarning?.type === 'superstorm';
+      const isLightningStorm = weather === 'stormy' || isThunderDisaster;
+      const lState = lightningRef.current;
+      const dtLightningSec = villageDeltaMs / 1000;
+
+      if (isLightningStorm) {
+        if (lState.nextAtMs === 0) {
+          lState.nextAtMs = nowVillageMs + 900 + Math.random() * 1400;
+        }
+        if (nowVillageMs >= lState.nextAtMs) {
+          const isSuper = gameState.disasterWarning?.type === 'superstorm';
+          lState.nextAtMs =
+            nowVillageMs + (isSuper ? 1200 + Math.random() * 2000 : isThunderDisaster ? 1700 + Math.random() * 2600 : 2800 + Math.random() * 4400);
+
+          const strikeX = w * (0.1 + Math.random() * 0.8);
+          const strikeY = h * (0.42 + Math.random() * 0.44);
+          let curX = strikeX + (Math.random() - 0.5) * 110 * res.zoomScale;
+          let curY = -12;
+          const steps = 9 + Math.floor(Math.random() * 4);
+          const segs: { x1: number; y1: number; x2: number; y2: number; main: boolean }[] = [];
+
+          for (let i = 1; i <= steps; i++) {
+            const t = i / steps;
+            const targetX = strikeX + (curX - strikeX) * (1 - t) + (Math.random() - 0.5) * 44 * res.zoomScale * (1 - t * 0.4);
+            const nextX = i === steps ? strikeX : targetX;
+            const nextY = -12 + (strikeY + 12) * t;
+            segs.push({ x1: curX, y1: curY, x2: nextX, y2: nextY, main: true });
+
+            // Forking secondary lightning branch
+            if (i >= 2 && i <= steps - 2 && Math.random() < 0.55) {
+              let bx = nextX;
+              let by = nextY;
+              const bDir = Math.random() < 0.5 ? -1 : 1;
+              const bSteps = 2 + Math.floor(Math.random() * 3);
+              for (let b = 0; b < bSteps; b++) {
+                const nbx = bx + bDir * (14 + Math.random() * 26) * res.zoomScale;
+                const nby = by + (18 + Math.random() * 28) * res.zoomScale;
+                segs.push({ x1: bx, y1: by, x2: nbx, y2: nby, main: false });
+                bx = nbx;
+                by = nby;
+              }
+            }
+
+            curX = nextX;
+            curY = nextY;
+          }
+
+          lState.bolts.push({
+            segments: segs,
+            startedAt: nowVillageMs,
+            durationMs: 360,
+            strikeX,
+            strikeY,
+          });
+          lState.flashAlpha = isSuper ? 0.36 : 0.28;
+        }
+      } else {
+        lState.nextAtMs = 0;
+      }
+
+      if (lState.flashAlpha > 0.004) {
+        ctx.fillStyle = `rgba(219, 234, 254, ${lState.flashAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, w, h);
+        lState.flashAlpha = Math.max(0, lState.flashAlpha - dtLightningSec * 1.9);
+      }
+
+      if (lState.bolts.length > 0) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const remainingBolts: typeof lState.bolts = [];
+        for (const bolt of lState.bolts) {
+          const age = nowVillageMs - bolt.startedAt;
+          if (age >= bolt.durationMs) continue;
+          remainingBolts.push(bolt);
+
+          const p = age / bolt.durationMs;
+          // Crisp initial strike, brief dip at ~40%, secondary after-flicker at ~55%, then fade out
+          const flicker = p < 0.25 ? 1.0 : p < 0.42 ? 0.25 : p < 0.6 ? 0.92 : Math.max(0, 1 - (p - 0.6) / 0.4);
+          if (flicker <= 0.02) continue;
+
+          // Impact & cloud flash glow
+          const impactGrad = ctx.createRadialGradient(
+            bolt.strikeX,
+            bolt.strikeY,
+            2,
+            bolt.strikeX,
+            bolt.strikeY,
+            95 * res.zoomScale
+          );
+          impactGrad.addColorStop(0, `rgba(224, 242, 254, ${(0.55 * flicker).toFixed(3)})`);
+          impactGrad.addColorStop(0.45, `rgba(147, 197, 253, ${(0.24 * flicker).toFixed(3)})`);
+          impactGrad.addColorStop(1, 'rgba(96, 165, 250, 0)');
+          ctx.fillStyle = impactGrad;
+          ctx.beginPath();
+          ctx.arc(bolt.strikeX, bolt.strikeY, 95 * res.zoomScale, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Pass 1: Wide blue-violet halo
+          ctx.strokeStyle = `rgba(96, 165, 250, ${(0.42 * flicker).toFixed(3)})`;
+          for (const seg of bolt.segments) {
+            ctx.lineWidth = (seg.main ? 8.5 : 4.5) * res.zoomScale;
+            ctx.beginPath();
+            ctx.moveTo(seg.x1, seg.y1);
+            ctx.lineTo(seg.x2, seg.y2);
+            ctx.stroke();
+          }
+          // Pass 2: Electric cyan mid-beam
+          ctx.strokeStyle = `rgba(186, 230, 253, ${(0.82 * flicker).toFixed(3)})`;
+          for (const seg of bolt.segments) {
+            ctx.lineWidth = (seg.main ? 4 : 2.1) * res.zoomScale;
+            ctx.beginPath();
+            ctx.moveTo(seg.x1, seg.y1);
+            ctx.lineTo(seg.x2, seg.y2);
+            ctx.stroke();
+          }
+          // Pass 3: Razor-bright white core
+          ctx.strokeStyle = `rgba(255, 255, 255, ${(0.98 * flicker).toFixed(3)})`;
+          for (const seg of bolt.segments) {
+            ctx.lineWidth = (seg.main ? 1.8 : 0.95) * res.zoomScale;
+            ctx.beginPath();
+            ctx.moveTo(seg.x1, seg.y1);
+            ctx.lineTo(seg.x2, seg.y2);
+            ctx.stroke();
+          }
+        }
+        lState.bolts = remainingBolts;
+        ctx.restore();
+      }
+
+      if (weather === 'frost') {
         ctx.fillStyle = 'rgba(248, 250, 252, 0.75)';
         particlesRef.current.forEach((p, idx) => {
           p.y = (p.y + p.speed * 0.6) % h;

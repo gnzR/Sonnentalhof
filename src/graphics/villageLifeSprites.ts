@@ -9,6 +9,7 @@ import {
   VillageVehicle,
 } from '../engine/villageLife';
 import { Season, WeatherType } from '../types/game';
+import { drawContainedSprite, getSprite, SpriteKey } from './spriteAtlas';
 
 function px(
   ctx: CanvasRenderingContext2D,
@@ -141,7 +142,8 @@ export function drawVillageVehicle(
   tilePx: number,
   veh: VillageVehicle,
   tick: number,
-  nightFactor: number
+  nightFactor: number,
+  highGraphics = true
 ) {
   const s = Math.max(2, Math.floor(tilePx / 16));
   const ox = Math.floor(veh.x * tilePx);
@@ -151,6 +153,19 @@ export function drawVillageVehicle(
   // Ground shadow
   ctx.fillStyle = 'rgba(0,0,0,0.22)';
   ctx.fillRect(ox + 1 * s, oy + 13 * s, 16 * s, 2 * s);
+
+  const vehImg = highGraphics ? getSprite(veh.kind === 'bicycle' ? 'veh_bicycle' : 'veh_cart') : null;
+  if (vehImg) {
+    const bounce = veh.pauseMs > 0 ? 0 : Math.floor(tick / 6) % 2;
+    const faceLeft = veh.dir < 0;
+    // veh_bicycle faces right by default, veh_cart faces left by default -> align facing direction
+    const flipX = veh.kind === 'bicycle' ? faceLeft : !faceLeft;
+    drawContainedSprite(ctx, vehImg, ox - 2 * s, oy - 3 * s + bounce * 0.4 * s, 20 * s, 18 * s, 'bottom', flipX);
+    if (nightFactor > 0.25 && veh.kind === 'bicycle') {
+      px(ctx, ox, oy, veh.dir > 0 ? 15 : 1, 7, 2, 2, '#fef08a', s);
+    }
+    return;
+  }
 
   if (veh.kind === 'bicycle') {
     const face = veh.dir;
@@ -190,7 +205,8 @@ export function drawVillageCat(
   ctx: CanvasRenderingContext2D,
   tilePx: number,
   cat: VillageCat,
-  tick: number
+  tick: number,
+  highGraphics = true
 ) {
   const s = Math.max(2, Math.floor(tilePx / 16));
   const ox = Math.floor(cat.x * tilePx);
@@ -201,6 +217,13 @@ export function drawVillageCat(
 
   ctx.fillStyle = 'rgba(0,0,0,0.18)';
   ctx.fillRect(ox + 4 * s, oy + 13 * s, 7 * s, 2 * s);
+
+  const catImg = highGraphics ? getSprite('pet_cat') : null;
+  if (catImg) {
+    const hop = walking && Math.sin(tick * 0.35 + cat.x) > 0.3 ? -0.55 * s : 0;
+    drawContainedSprite(ctx, catImg, ox + 3.8 * s, oy + 5.2 * s + hop, 8.4 * s, 8.8 * s, 'bottom', cat.facing === 'left');
+    return;
+  }
 
   const headX = cat.facing === 'right' ? 9 : 4;
   const tailX = cat.facing === 'right' ? 3 : 11;
@@ -254,6 +277,14 @@ export function drawVillageButterfly(
   }
 }
 
+const VILLAGER_SPRITE_KEYS: SpriteKey[] = [
+  'npc_villager_1',
+  'npc_villager_2',
+  'npc_villager_3',
+  'npc_villager_4',
+  'char_visitor',
+];
+
 export function drawVillageAmbientNpc(
   ctx: CanvasRenderingContext2D,
   tilePx: number,
@@ -261,7 +292,8 @@ export function drawVillageAmbientNpc(
   tick: number,
   weather: WeatherType,
   season: Season,
-  nowMs: number
+  nowMs: number,
+  highGraphics = true
 ) {
   const s = Math.max(2, Math.floor(tilePx / 16));
   const ox = Math.floor(npc.x * tilePx + (tilePx - 16 * s) / 2);
@@ -281,7 +313,50 @@ export function drawVillageAmbientNpc(
 
   const by = oy + (isSitting ? 1 * s : bob * s);
 
-  // Legs
+  const seed = npc.name.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const npcImg = highGraphics ? getSprite(VILLAGER_SPRITE_KEYS[seed % VILLAGER_SPRITE_KEYS.length]) : null;
+  if (npcImg) {
+    drawContainedSprite(ctx, npcImg, ox + 1 * s, by - 0.5 * s, 14 * s, 15.5 * s, 'bottom', npc.facing === 'left');
+
+    if (season === 'winter') {
+      px(ctx, ox, by, 5, 7, 6, 1.4, '#dc2626', s);
+    }
+    if (isWaving) {
+      const waveY = Math.floor(tick / 8) % 2 === 0 ? 4 : 5;
+      px(ctx, ox, by, 12, waveY, 2, 3, npc.skinTone, s);
+    } else if (isChoring) {
+      const swing = Math.sin(tick * 0.32) * 1.5;
+      if (npc.choreKind === 'sweep') {
+        px(ctx, ox, by, 13 + swing, 6, 1, 7, '#78350f', s);
+        px(ctx, ox, by, 12 + swing, 12, 3, 2, '#eab308', s);
+      } else {
+        px(ctx, ox, by, 13, 9, 3, 2, '#0284c7', s);
+      }
+    }
+    if (hasUmbrella) {
+      px(ctx, ox, by, 12, 1, 1, 7, '#451a03', s);
+      px(ctx, ox, by, 3, -4, 11, 3, npc.umbrellaColor, s);
+      px(ctx, ox, by, 5, -5, 7, 1, npc.umbrellaColor, s);
+      px(ctx, ox, by, 8, -6, 1, 1, '#cbd5e1', s);
+    }
+    if (!npc.greetingText && !isMoving && npc.chatIcon && (tick + npc.name.length * 13) % 160 < 95) {
+      const bubbleY = hasUmbrella ? -11 : -5;
+      px(ctx, ox, by, 4, bubbleY, 8, 4, '#faf6ee', s);
+      if (npc.chatIcon === 'heart') {
+        px(ctx, ox, by, 7, bubbleY + 1, 2, 2, '#f43f5e', s);
+      } else if (npc.chatIcon === 'bread') {
+        px(ctx, ox, by, 6, bubbleY + 1, 4, 2, '#d97706', s);
+      } else {
+        const dot = Math.floor(tick / 12) % 3;
+        for (let i = 0; i <= dot; i++) {
+          px(ctx, ox, by, 5 + i * 2, bubbleY + 1, 1, 1, '#4a321f', s);
+        }
+      }
+    }
+    return;
+  }
+
+  // Legs (fallback)
   if (isSitting) {
     px(ctx, ox, by, 5, 11, 2, 2, '#334155', s);
     px(ctx, ox, by, 9, 11, 2, 2, '#334155', s);
